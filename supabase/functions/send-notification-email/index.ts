@@ -140,6 +140,13 @@ Deno.serve(async (req) => {
     }
 
     const isJobsEvent = record.type === "job_match" || jobsContextMatched;
+    if (!isJobsEvent && Deno.env.get("OTHER_NOTIFICATION_EMAILS_ENABLED") !== "true") {
+      console.log("[send-notification-email] Other notification emails disabled");
+      return new Response(
+        JSON.stringify({ message: "Other notification emails disabled" }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
     console.log("[send-notification-email] Jobs context matched:", jobsContextMatched);
     const { data: profile, error: profileError } = await supabase
       .from("profiles")

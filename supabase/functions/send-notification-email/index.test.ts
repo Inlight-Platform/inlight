@@ -14,6 +14,76 @@ type Handler = (request: FakeRequest) => Promise<Response>;
 type SendPayload = { from: string; to: string[]; subject: string; html: string };
 type Query = { table: string; selection: string; column: string; value: unknown; terminal: string };
 
+describe('other notification email switch', () => {
+  const submission = { id: 'n1', user_id: 'recipient', type: 'application', data: { application_id: 'a1', applicant_id: 'actor', role_id: 'r1' } };
+  const acceptance = { id: 'n1', user_id: 'recipient', type: 'application_accepted', data: { application_id: 'a1', sender_id: 'actor', role_id: 'r1' } };
+  const context = { notification_id: 'n1', application_id: 'a1', actor_id: 'actor', recipient_id: 'recipient', role_id: 'r1', action: 'submission' };
+  const records = [
+    { ...submission, type: 'message' }, { ...submission, type: 'connection_request' },
+    { ...submission, type: 'invitation' }, submission, acceptance, { ...submission, type: 'unknown_type' },
+  ];
+  function fixture(record: RecordData, matchedContext: RecordData | null = null) {
+    let handler: Handler | undefined;
+    const sends: SendPayload[] = [];
+    const environment: Record<string, string | undefined> = {
+      NOTIFICATION_WEBHOOK_SECRET: 'secret', NOTIFICATION_EMAILS_ENABLED: 'true',
+      SUPABASE_URL: 'https://example.test', SUPABASE_SERVICE_ROLE_KEY: 'key',
+      RESEND_API_KEY: 'key', SITE_URL: 'https://example.test',
+    };
+    const client = {
+      from: (table: string) => ({ select: () => ({ eq: () => ({
+        maybeSingle: async () => ({ data: table === 'jobs_notification_email_context' ? matchedContext : { email: 'fake@example.test', email_notifications: true, jobs_email_frequency: 'weekly' }, error: null }),
+        single: async () => ({ data: null, error: null }),
+      }) }) }),
+      auth: { admin: { getUserById: async () => { throw new Error('Unexpected auth lookup'); } } },
+    };
+    class FakeResend { emails = { send: async (payload: SendPayload) => { sends.push(payload); return { data: { id: 'sent' }, error: null }; } }; }
+    const source = readFileSync(resolve('supabase/functions/send-notification-email/index.ts'), 'utf8');
+    const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+    const module = { exports: {} };
+    runInNewContext(compiled, {
+      module, exports: module.exports, Response, URL, console,
+      fetch: () => { throw new Error('Unexpected fetch'); },
+      require: (specifier: string) => {
+        if (specifier === 'https://esm.sh/@supabase/supabase-js@2') return { createClient: () => client };
+        if (specifier === 'npm:resend@4.0.0') return { Resend: FakeResend };
+        throw new Error(`Unexpected import: ${specifier}`);
+      },
+      Deno: { serve: (value: Handler) => { handler = value; }, env: { get: (key: string) => environment[key] } },
+    });
+    if (!handler) throw new Error('Deno.serve did not capture a handler');
+    const captured = handler;
+    return { environment, sends, request: () => captured({ method: 'POST', headers: { get: () => 'secret' }, json: async () => ({ record }) }) };
+  }
+  it.each(records)('suppresses $type when the switch is missing', async (record) => {
+    const f = fixture(record); const response = await f.request();
+    expect(await response.json()).toEqual({ message: 'Other notification emails disabled' }); expect(f.sends).toHaveLength(0);
+  });
+  it.each(records)('allows $type when the switch is exactly true', async (record) => {
+    const f = fixture(record); f.environment.OTHER_NOTIFICATION_EMAILS_ENABLED = 'true';
+    const response = await f.request(); expect((await response.json()).message).toBe('Email sent'); expect(f.sends).toHaveLength(1);
+  });
+  it.each(['TRUE', ' true', '1', ''])('suppresses the value %j', async (value) => {
+    const f = fixture(records[0]); f.environment.OTHER_NOTIFICATION_EMAILS_ENABLED = value;
+    expect((await (await f.request()).json()).message).toBe('Other notification emails disabled'); expect(f.sends).toHaveLength(0);
+  });
+  it.each([{ record: records[0] }, { record: { ...submission, type: 'job_match' } }, { record: submission, matched: context }, { record: acceptance, matched: { ...context, action: 'acceptance' } }])('global off blocks $record.type', async ({ record, matched }) => {
+    const f = fixture(record, matched); f.environment.NOTIFICATION_EMAILS_ENABLED = 'false'; f.environment.OTHER_NOTIFICATION_EMAILS_ENABLED = 'true';
+    expect((await (await f.request()).json()).message).toBe('Notification emails disabled globally'); expect(f.sends).toHaveLength(0);
+  });
+  it.each([
+    { record: { ...submission, type: 'job_match' }, matched: null, message: 'Jobs notification held for summary', sends: 0 },
+    { record: submission, matched: context, message: 'Jobs notification held for summary', sends: 0 },
+    { record: acceptance, matched: { ...context, action: 'acceptance' }, message: 'Email sent', sends: 1 },
+  ])('keeps Jobs $record.type behavior with the switch missing', async ({ record, matched, message, sends }) => {
+    const f = fixture(record, matched); expect((await (await f.request()).json()).message).toBe(message); expect(f.sends).toHaveLength(sends);
+  });
+  it('reads the switch again on each request', async () => {
+    const f = fixture(records[0]); expect((await (await f.request()).json()).message).toBe('Other notification emails disabled');
+    f.environment.OTHER_NOTIFICATION_EMAILS_ENABLED = 'true'; expect((await (await f.request()).json()).message).toBe('Email sent'); expect(f.sends).toHaveLength(1);
+  });
+});
+
 describe('Jobs summary routing', () => {
   const submission = { id: 'n1', user_id: 'recipient', type: 'application', data: { application_id: 'a1', applicant_id: 'actor', role_id: 'r1' } };
   const acceptance = { id: 'n1', user_id: 'recipient', type: 'application_accepted', data: { application_id: 'a1', sender_id: 'actor', role_id: 'r1', project_id: 'p1' } };
@@ -72,7 +142,7 @@ describe('Jobs summary routing', () => {
     class FakeResend {
       emails = { send: async (payload: SendPayload) => { sends.push(payload); return { data: { id: 'sent-1' }, error: null }; } };
     }
-    const env: Record<string, string> = { NOTIFICATION_WEBHOOK_SECRET: 'secret', NOTIFICATION_EMAILS_ENABLED: 'true', SUPABASE_URL: 'https://supabase.example.test', SUPABASE_SERVICE_ROLE_KEY: 'key', RESEND_API_KEY: 'key', SITE_URL: 'https://site.example.test' };
+    const env: Record<string, string> = { NOTIFICATION_WEBHOOK_SECRET: 'secret', NOTIFICATION_EMAILS_ENABLED: 'true', OTHER_NOTIFICATION_EMAILS_ENABLED: 'true', SUPABASE_URL: 'https://supabase.example.test', SUPABASE_SERVICE_ROLE_KEY: 'key', RESEND_API_KEY: 'key', SITE_URL: 'https://site.example.test' };
     const source = readFileSync(resolve('supabase/functions/send-notification-email/index.ts'), 'utf8');
     const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     const module = { exports: {} };
@@ -171,7 +241,7 @@ describe('trusted Jobs provenance and email permission', () => {
       emails = { send: async (payload: SendPayload) => { sends.push(payload); return { data: { id: 'fake-email-1' }, error: null }; } };
     }
     const fakeEnvironment: Record<string, string> = {
-      NOTIFICATION_WEBHOOK_SECRET: 'fake-secret', NOTIFICATION_EMAILS_ENABLED: 'true',
+      NOTIFICATION_WEBHOOK_SECRET: 'fake-secret', NOTIFICATION_EMAILS_ENABLED: 'true', OTHER_NOTIFICATION_EMAILS_ENABLED: 'true',
       SUPABASE_URL: 'https://supabase.example.test', SUPABASE_SERVICE_ROLE_KEY: 'fake-key',
       RESEND_API_KEY: 'fake-provider-key', SITE_URL: 'https://site.example.test',
     };
@@ -271,7 +341,7 @@ describe('explicit email permission', () => {
       } };
     }
     const fakeEnvironment: Record<string, string> = {
-      NOTIFICATION_WEBHOOK_SECRET: 'fake-secret', NOTIFICATION_EMAILS_ENABLED: enabled,
+      NOTIFICATION_WEBHOOK_SECRET: 'fake-secret', NOTIFICATION_EMAILS_ENABLED: enabled, OTHER_NOTIFICATION_EMAILS_ENABLED: 'true',
       SUPABASE_URL: 'https://supabase.example.test', SUPABASE_SERVICE_ROLE_KEY: 'fake-key',
       RESEND_API_KEY: 'fake-provider-key', SITE_URL: 'https://site.example.test',
     };
@@ -624,6 +694,7 @@ describe('notification email handler baseline', () => {
     const fakeEnvironment: Record<string, string> = {
       NOTIFICATION_WEBHOOK_SECRET: 'fake-secret',
       NOTIFICATION_EMAILS_ENABLED: 'true',
+      OTHER_NOTIFICATION_EMAILS_ENABLED: 'true',
       SUPABASE_URL: 'https://supabase.example.test',
       SUPABASE_SERVICE_ROLE_KEY: 'fake-service-key',
       RESEND_API_KEY: 'fake-provider-key',
