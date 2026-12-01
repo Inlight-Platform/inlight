@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OpenRolesFeed } from '../OpenRolesFeed';
+import type { OpportunityView } from '@/hooks/useOpportunities';
 
 const state = vi.hoisted(() => ({
   rows: new Array<Record<string, unknown>>(),
@@ -45,9 +46,9 @@ const validRole = () => ({
   id: 'role-1', role_name: 'Synthetic Director', project_id: 'project-1',
   project_title: 'Synthetic Project', project_deadline: null, created_at: '2099-01-01T12:00:00',
 });
-const renderFeed = () => {
+const renderFeed = (prependOpportunities: OpportunityView[] = []) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<MemoryRouter><QueryClientProvider client={client}><OpenRolesFeed /></QueryClientProvider></MemoryRouter>);
+  render(<MemoryRouter><QueryClientProvider client={client}><OpenRolesFeed prependOpportunities={prependOpportunities} /></QueryClientProvider></MemoryRouter>);
   return client;
 };
 const waitForQuery = async (client: QueryClient, status: 'success' | 'error') => {
@@ -113,16 +114,44 @@ describe('signed-in role submission wiring', () => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('public open roles', () => {
-  it('renders a public role and the existing created-date fallback for a null deadline', async () => {
+  it('renders a public role without a deadline row for a null deadline', async () => {
     state.rows = [validRole()];
     const client = renderFeed();
     await waitForQuery(client, 'success');
     expect(screen.getByText('Synthetic Director')).toBeTruthy();
     expect(screen.getByText('Synthetic Project')).toBeTruthy();
-    expect(screen.getByText('Apply by Feb 1, 2099')).toBeTruthy();
+    expect(screen.queryByText(/apply by|deadline/i)).toBeNull();
     expect(state.from).toHaveBeenCalledWith('project_roles_public_browse');
     expect(state.select).toHaveBeenCalledWith('project_roles_public_browse', 'id, role_name, project_id, project_title, project_deadline, created_at');
     expect(state.order).toHaveBeenCalledWith('project_roles_public_browse', 'created_at', { ascending: false });
+  });
+
+  it.each([
+    { deadline: 'invalid', expected: null },
+    { deadline: '2099-02-02T12:00:00', expected: 'Apply by Feb 2, 2099' },
+  ])('renders project deadline $deadline appropriately', async ({ deadline, expected }) => {
+    state.rows = [{ ...validRole(), project_deadline: deadline }];
+    const client = renderFeed();
+    await waitForQuery(client, 'success');
+    if (expected) expect(screen.getByText(expected)).toBeTruthy();
+    else expect(screen.queryByText(/apply by|deadline/i)).toBeNull();
+  });
+
+  it.each([
+    { deadline: undefined, expected: null },
+    { deadline: 'invalid', expected: null },
+    { deadline: '2099-02-02T12:00:00', expected: 'Apply by Feb 2, 2099' },
+    { deadline: '2000-02-02T12:00:00', expected: 'Deadline passed' },
+  ])('renders opportunity deadline $deadline appropriately', ({ deadline, expected }) => {
+    const opportunity: OpportunityView = {
+      id: 'job-1', title: 'Synthetic Job', description: '', type: 'job', status: 'open',
+      postedBy: 'owner', location: 'Remote', isRemote: true, experienceLevel: 'any',
+      roles: [], skills: [], requirements: [], tags: [], createdAt: '2099-01-01T12:00:00',
+      isFeatured: false, actionType: 'apply', applicants: [], deadline,
+    };
+    renderFeed([opportunity]);
+    if (expected) expect(screen.getByText(expected)).toBeTruthy();
+    else expect(screen.queryByText(/apply by|deadline/i)).toBeNull();
   });
 
   it('renders the settled empty state for no public rows', async () => {

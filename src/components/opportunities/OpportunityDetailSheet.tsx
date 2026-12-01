@@ -263,7 +263,7 @@ const OpportunityDetailSheet: React.FC<OpportunityDetailSheetProps> = ({
           </div>
         </div>
 
-        {opportunity.deadline && (
+        {deadlineDate && (
           <div className={`flex items-center gap-2 text-sm pb-4 ${isDeadlinePast ? 'text-destructive' : 'text-muted-foreground'}`}>
             <Clock className="w-4 h-4" />
             <span>
@@ -272,7 +272,6 @@ const OpportunityDetailSheet: React.FC<OpportunityDetailSheetProps> = ({
                 : (() => {
                     const dl = opportunity.deadline!;
                     const dlDate = new Date(dl);
-                    if (isNaN(dlDate.getTime())) return 'Date TBD';
                     const hasTime = dl.includes('T');
                     const dateFormatted = format(dlDate, 'MMM d, yyyy');
                     const startDate = opportunity.startDate ? new Date(opportunity.startDate) : null;

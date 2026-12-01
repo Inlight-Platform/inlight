@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/dialog';
 import { Loader2, Users, Calendar, Send, Check, Clock, X, Upload, Video, FileText, Bookmark, BookmarkCheck, ExternalLink, Pencil, Trash2 } from 'lucide-react';
 import { useSavedItems } from '@/hooks/useSavedItems';
-import { format, addMonths, isPast } from 'date-fns';
+import { format, isPast } from 'date-fns';
 import { toast } from 'sonner';
 import { VisitorAuthPrompt } from '@/components/auth/VisitorAuthPrompt';
 import { OpportunityView } from '@/hooks/useOpportunities';
@@ -294,7 +294,7 @@ export const OpenRolesFeed: React.FC<{
   const getOpportunityApplyLabel = (opportunity: OpportunityView) => {
     const deadlineDate = opportunity.deadline ? new Date(opportunity.deadline) : null;
     if (!deadlineDate || isNaN(deadlineDate.getTime())) {
-      return 'Deadline TBD';
+      return null;
     }
     return isPast(deadlineDate)
       ? 'Deadline passed'
@@ -376,10 +376,12 @@ export const OpenRolesFeed: React.FC<{
                 )}
               </div>
               <div className="mt-1 flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-                  <Calendar className="h-3 w-3 flex-shrink-0" />
-                  <span className="truncate">{getOpportunityApplyLabel(opportunity)}</span>
-                </div>
+                {getOpportunityApplyLabel(opportunity) && (
+                  <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                    <Calendar className="h-3 w-3 flex-shrink-0" />
+                    <span className="truncate">{getOpportunityApplyLabel(opportunity)}</span>
+                  </div>
+                )}
                 <div className="flex items-center gap-1">
                   {canManageOpportunity(opportunity) && onEditOpportunity && (
                     <Button
@@ -479,7 +481,7 @@ export const OpenRolesFeed: React.FC<{
             const deadlineDate = role.projectDeadline ? new Date(role.projectDeadline) : null;
             const applyBy = deadlineDate && !isNaN(deadlineDate.getTime())
               ? deadlineDate
-              : addMonths(new Date(role.createdAt || Date.now()), 1);
+              : null;
             const applicationStatus = getApplicationStatus(role.roleId);
 
             return (
@@ -497,10 +499,12 @@ export const OpenRolesFeed: React.FC<{
                   </p>
                 </div>
                 <div className="flex items-center justify-between mt-1">
-                  <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <Calendar className="w-3 h-3 flex-shrink-0" />
-                    <span>Apply by {format(applyBy, 'MMM d, yyyy')}</span>
-                  </div>
+                  {applyBy && (
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <Calendar className="w-3 h-3 flex-shrink-0" />
+                      <span>Apply by {format(applyBy, 'MMM d, yyyy')}</span>
+                    </div>
+                  )}
                   <div className="flex items-center gap-1">
                     {user && (
                       <button
