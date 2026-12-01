@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { format, formatDistanceToNow, isPast } from 'date-fns';
+import { format, formatDistanceToNow } from 'date-fns';
 import { 
   MapPin, DollarSign, Clock, Users, Briefcase, Globe, Building2,
   CheckCircle2, Bookmark, BookmarkCheck, CalendarPlus, Pencil, Trash2, ExternalLink, X
@@ -14,7 +14,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useAdmin } from '@/hooks/useAdmin';
 import { OpportunityView, useOpportunities } from '@/hooks/useOpportunities';
-import { buildOpportunityCalendarUrl, parseOpportunityDate } from '@/lib/opportunityCalendar';
+import { buildOpportunityCalendarUrl, parseDeadlineDate, isDeadlinePassed, useDeadlineRefresh } from '@/lib/opportunityCalendar';
 import ApplicationDialog from './ApplicationDialog';
 import OpportunityDetailSheet from './OpportunityDetailSheet';
 import EditOpportunityDialog from './EditOpportunityDialog';
@@ -58,8 +58,9 @@ const OpportunityCard: React.FC<OpportunityCardProps> = ({ opportunity, compact 
     user_id: string;
   } | null>(null);
   
-  const deadlineDate = parseOpportunityDate(opportunity.deadline);
-  const isDeadlinePast = deadlineDate ? isPast(deadlineDate) : false;
+  useDeadlineRefresh([opportunity.deadline]);
+  const deadlineDate = parseDeadlineDate(opportunity.deadline);
+  const isDeadlinePast = isDeadlinePassed(opportunity.deadline);
   const calendarUrl = opportunity.actionType === 'calendar'
     ? buildOpportunityCalendarUrl(opportunity)
     : null;
@@ -139,7 +140,7 @@ const OpportunityCard: React.FC<OpportunityCardProps> = ({ opportunity, compact 
   };
 
   if (compact) {
-    const compactApplyBy = opportunity.deadline ? parseOpportunityDate(opportunity.deadline) : null;
+    const compactApplyBy = opportunity.deadline ? parseDeadlineDate(opportunity.deadline) : null;
 
     return (
       <Card
@@ -251,7 +252,7 @@ const OpportunityCard: React.FC<OpportunityCardProps> = ({ opportunity, compact 
                 ? 'Deadline passed' 
                 : (() => {
                     const dl = opportunity.deadline!;
-                    const dlDate = new Date(dl);
+                    const dlDate = deadlineDate!;
                     const hasTime = dl.includes('T');
                     const dateFormatted = format(dlDate, 'MMM d, yyyy');
                     const startDate = opportunity.startDate ? new Date(opportunity.startDate) : null;

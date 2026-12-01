@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import type { OpportunityBrowseDatabase } from '@/integrations/supabase/opportunityBrowseTypes';
+import { useOpenRoles, type OpenRole } from './useOpenRoles';
 import { useAuth } from '@/hooks/useAuth';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,7 +20,8 @@ import {
 } from '@/components/ui/dialog';
 import { Loader2, Users, Calendar, Send, Check, Clock, X, Upload, Video, FileText, Bookmark, BookmarkCheck, ExternalLink, Pencil, Trash2 } from 'lucide-react';
 import { useSavedItems } from '@/hooks/useSavedItems';
-import { format, isPast } from 'date-fns';
+import { format } from 'date-fns';
+import { parseDeadlineDate, isDeadlinePassed, useDeadlineRefresh } from '@/lib/opportunityCalendar';
 import { toast } from 'sonner';
 import { VisitorAuthPrompt } from '@/components/auth/VisitorAuthPrompt';
 import { OpportunityView } from '@/hooks/useOpportunities';
@@ -28,38 +29,15 @@ import ApplicationDialog from '@/components/opportunities/ApplicationDialog';
 import OpportunityDetailSheet from '@/components/opportunities/OpportunityDetailSheet';
 import { AuthRestoreState, clearAuthRestore, readAuthRestore } from '@/lib/authRestore';
 
-interface OpenRole {
-  roleId: string;
-  roleName: string;
-  projectId: string;
-  projectTitle: string;
-  projectDeadline: string | null;
-  createdAt: string;
-}
-
-type PublicRoleRow =
-  OpportunityBrowseDatabase['public']['Views']['project_roles_public_browse']['Row'];
-
-const hasRequiredPublicRoleFields = (
-  role: PublicRoleRow,
-): role is PublicRoleRow & {
-  role_name: string;
-  project_id: string;
-  project_title: string;
-  created_at: string;
-} =>
-  role.role_name !== null &&
-  role.project_id !== null &&
-  role.project_title !== null &&
-  role.created_at !== null;
-
 export const OpenRolesFeed: React.FC<{
+  roleState?: 'open' | 'expired';
   prependOpportunities?: OpportunityView[];
   restoreOpportunities?: OpportunityView[];
   canManageOpportunity?: (opportunity: OpportunityView) => boolean;
   onEditOpportunity?: (opportunity: OpportunityView) => void;
   onDeleteOpportunity?: (opportunity: OpportunityView) => void;
 }> = ({
+  roleState = 'open',
   prependOpportunities = [],
   restoreOpportunities = prependOpportunities,
   canManageOpportunity = () => false,
@@ -144,68 +122,19 @@ export const OpenRolesFeed: React.FC<{
     if (applyDialogOpen && user) fetchProfile();
   }, [applyDialogOpen, user]);
 
-  const { data: roles = [], isLoading } = useQuery({
-    queryKey: ['open-roles-feed', user?.id],
-    queryFn: async () => {
-      if (!user) {
-        const { data, error } = await supabase
-          .from('project_roles_public_browse')
-          .select('id, role_name, project_id, project_title, project_deadline, created_at')
-          .order('created_at', { ascending: false });
+  const { data: allRoles = [], isLoading } = useOpenRoles();
+  const roles = allRoles.filter(role => isDeadlinePassed(role.projectDeadline) === (roleState === 'expired'));
+  const currentSelectedRole = allRoles.find(role => role.roleId === selectedRole?.roleId);
+  const selectedDeadline = currentSelectedRole ? currentSelectedRole.projectDeadline : selectedRole?.projectDeadline;
 
-        if (error) throw error;
-
-        return (data || []).filter(hasRequiredPublicRoleFields).map((role) => ({
-          roleId: role.id,
-          roleName: role.role_name,
-          projectId: role.project_id,
-          projectTitle: role.project_title,
-          projectDeadline: role.project_deadline,
-          createdAt: role.created_at,
-        }));
-      }
-
-      const { data: openRoles, error } = await supabase
-        .from('project_roles')
-        .select('id, role_name, project_id, created_at')
-        .is('assigned_user_id', null)
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      if (!openRoles?.length) return [];
-
-      const projectIds = [...new Set(openRoles.map(r => r.project_id))];
-      const { data: projects } = await supabase
-        .from('projects_browse')
-        .select('id, title, end_date')
-        .in('id', projectIds);
-
-      if (!projects?.length) return [];
-
-      const projectMap = new Map(projects.map(p => [p.id, p]));
-
-      return openRoles
-        .filter(r => projectMap.has(r.project_id))
-        .map(r => {
-          const project = projectMap.get(r.project_id)!;
-          return {
-            roleId: r.id,
-            roleName: r.role_name,
-            projectId: r.project_id,
-            projectTitle: project.title,
-            projectDeadline: project.end_date,
-            createdAt: r.created_at,
-          } as OpenRole;
-        });
-    },
-  });
+  useDeadlineRefresh([...allRoles.map(role => role.projectDeadline), ...prependOpportunities.map(item => item.deadline), selectedDeadline]);
 
   // Fetch user's existing applications
   const { data: myApplications = [] } = useQuery({
     queryKey: ['my-role-applications-feed', user?.id],
     queryFn: async () => {
       if (!user?.id) return [];
-      const roleIds = roles.map(r => r.roleId);
+      const roleIds = allRoles.map(r => r.roleId);
       if (!roleIds.length) return [];
       const { data, error } = await supabase
         .from('role_applications')
@@ -215,12 +144,13 @@ export const OpenRolesFeed: React.FC<{
       if (error) throw error;
       return data;
     },
-    enabled: !!user?.id && roles.length > 0,
+    enabled: !!user?.id && allRoles.length > 0,
   });
 
   const submitApplication = useMutation({
     mutationFn: async () => {
       if (!user?.id || !selectedRole) throw new Error('Invalid state');
+      if (isDeadlinePassed(selectedDeadline)) throw new Error('Deadline passed');
       const { error } = await supabase.rpc('submit_jobs_role_application', {
         p_role_id: selectedRole.roleId,
         p_message: applicationMessage.trim(),
@@ -281,7 +211,7 @@ export const OpenRolesFeed: React.FC<{
   };
 
   const openApplicationDialog = (role: OpenRole, applicationStatus?: string) => {
-    if (applicationStatus) return;
+    if (applicationStatus || isDeadlinePassed(role.projectDeadline)) return;
     if (!user) {
       setSelectedRole(role);
       setShowVisitorAuthPrompt(true);
@@ -292,11 +222,11 @@ export const OpenRolesFeed: React.FC<{
   };
 
   const getOpportunityApplyLabel = (opportunity: OpportunityView) => {
-    const deadlineDate = opportunity.deadline ? new Date(opportunity.deadline) : null;
+    const deadlineDate = parseDeadlineDate(opportunity.deadline);
     if (!deadlineDate || isNaN(deadlineDate.getTime())) {
       return null;
     }
-    return isPast(deadlineDate)
+    return isDeadlinePassed(opportunity.deadline)
       ? 'Deadline passed'
       : `Apply by ${format(deadlineDate, 'MMM d, yyyy')}`;
   };
@@ -344,6 +274,8 @@ export const OpenRolesFeed: React.FC<{
       </div>
     );
   }
+
+  if (roles.length === 0 && !hasPrependedItems && roleState === 'expired') return null;
 
   if (roles.length === 0 && !hasPrependedItems) {
     return (
@@ -478,7 +410,7 @@ export const OpenRolesFeed: React.FC<{
             </div>
           )}
           {roles.map(role => {
-            const deadlineDate = role.projectDeadline ? new Date(role.projectDeadline) : null;
+            const deadlineDate = parseDeadlineDate(role.projectDeadline);
             const applyBy = deadlineDate && !isNaN(deadlineDate.getTime())
               ? deadlineDate
               : null;
@@ -502,7 +434,7 @@ export const OpenRolesFeed: React.FC<{
                   {applyBy && (
                     <div className="flex items-center gap-1 text-xs text-muted-foreground">
                       <Calendar className="w-3 h-3 flex-shrink-0" />
-                      <span>Apply by {format(applyBy, 'MMM d, yyyy')}</span>
+                      <span>{isDeadlinePassed(role.projectDeadline) ? 'Deadline passed' : `Apply by ${format(applyBy, 'MMM d, yyyy')}`}</span>
                     </div>
                   )}
                   <div className="flex items-center gap-1">
@@ -534,7 +466,7 @@ export const OpenRolesFeed: React.FC<{
                     {user && (
                       applicationStatus ? (
                         getStatusBadge(applicationStatus)
-                      ) : (
+                      ) : roleState === 'open' ? (
                         <Button
                           size="sm"
                           variant="ghost"
@@ -546,7 +478,7 @@ export const OpenRolesFeed: React.FC<{
                         >
                           <Send className="w-4 h-4" />
                         </Button>
-                      )
+                      ) : null
                     )}
                   </div>
                 </div>
@@ -670,7 +602,7 @@ export const OpenRolesFeed: React.FC<{
           <div className="shrink-0">
             <Button
               className="w-full"
-              disabled={!applicationMessage.trim() || submitApplication.isPending}
+              disabled={!applicationMessage.trim() || submitApplication.isPending || isDeadlinePassed(selectedDeadline)}
               onClick={() => submitApplication.mutate()}
             >
               {submitApplication.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Send className="w-4 h-4 mr-2" />}

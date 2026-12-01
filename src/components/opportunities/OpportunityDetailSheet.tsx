@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { format, formatDistanceToNow, isPast } from 'date-fns';
+import { format, formatDistanceToNow } from 'date-fns';
 import {
   MapPin, DollarSign, Clock, Users, Briefcase, Globe, Building2, CheckCircle2, CalendarPlus, Pencil, Trash2, ExternalLink, X
 } from 'lucide-react';
@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 import { OpportunityView } from '@/hooks/useOpportunities';
-import { buildOpportunityCalendarUrl, parseOpportunityDate } from '@/lib/opportunityCalendar';
+import { buildOpportunityCalendarUrl, parseDeadlineDate, isDeadlinePassed, useDeadlineRefresh } from '@/lib/opportunityCalendar';
 import { useAuth } from '@/hooks/useAuth';
 import { VisitorAuthPrompt } from '@/components/auth/VisitorAuthPrompt';
 
@@ -114,10 +114,12 @@ const OpportunityDetailSheet: React.FC<OpportunityDetailSheetProps> = ({
     };
   }, [open, opportunity, onOpenChange]);
 
+  useDeadlineRefresh([opportunity?.deadline]);
+
   if (!opportunity) return null;
 
-  const deadlineDate = parseOpportunityDate(opportunity.deadline);
-  const isDeadlinePast = deadlineDate ? isPast(deadlineDate) : false;
+  const deadlineDate = parseDeadlineDate(opportunity.deadline);
+  const isDeadlinePast = isDeadlinePassed(opportunity.deadline);
   const calendarUrl = opportunity.actionType === 'calendar'
     ? buildOpportunityCalendarUrl(opportunity)
     : null;
@@ -271,7 +273,7 @@ const OpportunityDetailSheet: React.FC<OpportunityDetailSheetProps> = ({
                 ? 'Deadline passed' 
                 : (() => {
                     const dl = opportunity.deadline!;
-                    const dlDate = new Date(dl);
+                    const dlDate = deadlineDate!;
                     const hasTime = dl.includes('T');
                     const dateFormatted = format(dlDate, 'MMM d, yyyy');
                     const startDate = opportunity.startDate ? new Date(opportunity.startDate) : null;

@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
   rpc: vi.fn(), toastError: vi.fn(), toastSuccess: vi.fn(),
   upload: vi.fn(),
+  projectDeadline: null as string | null,
 }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: state.user }) }));
 vi.mock('sonner', () => ({ toast: { error: state.toastError, success: state.toastSuccess } }));
@@ -30,7 +31,7 @@ vi.mock('@/integrations/supabase/client', () => ({
         select: (fields: string) => { state.select(table, fields); return chain; },
         is: () => chain, eq: () => chain, in: () => chain,
         maybeSingle: async () => ({ data: null, error: null }),
-        then: (resolve: (value: { data: unknown[]; error: null }) => unknown) => Promise.resolve({ data: table === 'projects_browse' ? [{ id: 'project-1', title: 'Synthetic Project', end_date: null }] : [], error: null }).then(resolve),
+        then: (resolve: (value: { data: unknown[]; error: null }) => unknown) => Promise.resolve({ data: table === 'projects_browse' ? [{ id: 'project-1', title: 'Synthetic Project', end_date: state.projectDeadline }] : [], error: null }).then(resolve),
         order: async (column: string, options: unknown) => {
           state.order(table, column, options);
           const error = state.errors.get(table) || null;
@@ -46,9 +47,9 @@ const validRole = () => ({
   id: 'role-1', role_name: 'Synthetic Director', project_id: 'project-1',
   project_title: 'Synthetic Project', project_deadline: null, created_at: '2099-01-01T12:00:00',
 });
-const renderFeed = (prependOpportunities: OpportunityView[] = []) => {
+const renderFeed = (prependOpportunities: OpportunityView[] = [], roleState: 'open' | 'expired' = 'open') => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<MemoryRouter><QueryClientProvider client={client}><OpenRolesFeed prependOpportunities={prependOpportunities} /></QueryClientProvider></MemoryRouter>);
+  render(<MemoryRouter><QueryClientProvider client={client}><OpenRolesFeed prependOpportunities={prependOpportunities} roleState={roleState} /></QueryClientProvider></MemoryRouter>);
   return client;
 };
 const waitForQuery = async (client: QueryClient, status: 'success' | 'error') => {
@@ -56,7 +57,7 @@ const waitForQuery = async (client: QueryClient, status: 'success' | 'error') =>
 };
 
 beforeEach(() => {
-  state.rows = []; state.errors.clear();
+  state.rows = []; state.errors.clear(); state.projectDeadline = null;
   state.user = null; state.rpc.mockReset(); state.toastError.mockReset(); state.toastSuccess.mockReset(); state.upload.mockReset();
   state.from.mockReset(); state.select.mockReset(); state.order.mockReset();
 });
@@ -182,4 +183,54 @@ describe('public open roles', () => {
       expect(screen.queryByText('Incomplete Project')).toBeNull();
     },
   );
+});
+
+describe('expired project roles', () => {
+  it('omits passed visitor roles from the open list', async () => {
+    state.rows = [{ ...validRole(), project_deadline: '2000-02-02' }];
+    const client = renderFeed();
+    await waitForQuery(client, 'success');
+    expect(screen.queryByText('Synthetic Director')).toBeNull();
+    expect(screen.getByText('No open roles right now')).toBeTruthy();
+  });
+
+  it('shows a passed visitor role in expired without opening an application', async () => {
+    state.rows = [{ ...validRole(), project_deadline: '2000-02-02' }];
+    const client = renderFeed([], 'expired');
+    await waitForQuery(client, 'success');
+    fireEvent.click(screen.getByText('Synthetic Director'));
+    expect(screen.getByText('Deadline passed')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('disables an already-open application when its deadline passes', async () => {
+    state.user = { id: 'applicant' };
+    state.projectDeadline = '2099-02-02';
+    state.rows = [{ id: 'role-1', role_name: 'Synthetic Director', project_id: 'project-1', created_at: '2099-01-01T12:00:00' }];
+    renderFeed();
+    fireEvent.click(await screen.findByText('Synthetic Director'));
+    const message = await screen.findByPlaceholderText('Why are you a great fit for this role?');
+    fireEvent.change(message, { target: { value: 'Hello' } });
+    expect(screen.getByRole('button', { name: 'Submit Application' })).toBeEnabled();
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2100, 0, 1));
+      fireEvent.change(message, { target: { value: 'Hello again' } });
+      expect(screen.queryByRole('button', { name: 'Submit Application' })).toBeNull();
+      expect(state.rpc).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a passed signed-in role without an apply control', async () => {
+    state.user = { id: 'applicant' };
+    state.projectDeadline = '2000-02-02';
+    state.rows = [{ id: 'role-1', role_name: 'Synthetic Director', project_id: 'project-1', created_at: '2099-01-01T12:00:00' }];
+    renderFeed([], 'expired');
+    fireEvent.click(await screen.findByText('Synthetic Director'));
+    expect(screen.getByText('Deadline passed')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
 });
