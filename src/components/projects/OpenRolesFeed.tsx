@@ -586,15 +586,15 @@ export const OpenRolesFeed: React.FC<{
 
       {/* Apply Dialog */}
       <Dialog open={applyDialogOpen} onOpenChange={(open) => { setApplyDialogOpen(open); if (!open) resetForm(); }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-md flex-col">
+          <DialogHeader className="shrink-0">
             <DialogTitle>Apply for {selectedRole?.roleName}</DialogTitle>
             <DialogDescription>
               on {selectedRole?.projectTitle}
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 mt-2">
+          <div className="min-h-0 overflow-y-auto space-y-4 mt-2">
             {/* Profile Preview */}
             {includeProfile && profile && (
               <div className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg">
@@ -661,7 +661,9 @@ export const OpenRolesFeed: React.FC<{
                 </div>
               )}
             </div>
+          </div>
 
+          <div className="shrink-0">
             <Button
               className="w-full"
               disabled={!applicationMessage.trim() || submitApplication.isPending}
