@@ -128,6 +128,7 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
   });
 
   const openApplicationRoles = openRoles.filter((role) => !role.assigned_user_id);
+  const openApplicationRoleIds = [...new Set(openApplicationRoles.map((role) => role.id))].sort();
 
   const visibleAssignedUserIds = [...new Set(
     openRoles
@@ -188,20 +189,21 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
   });
 
   // Fetch user's existing applications
-  const { data: myApplications = [] } = useQuery({
-    queryKey: ['my-applications', projectId, user?.id],
+  const { data: myApplications = [], isPending: applicationsPending, isError: applicationsError, isSuccess: applicationsSuccess, isEnabled: applicationsEnabled, isPlaceholderData: applicationsPlaceholder } = useQuery({
+    queryKey: ['my-applications', projectId, user?.id, openApplicationRoleIds],
     queryFn: async () => {
       if (!user?.id) return [];
       const { data, error } = await supabase
         .from('role_applications')
         .select('project_role_id, status')
         .eq('applicant_id', user.id)
-        .in('project_role_id', openApplicationRoles.map(r => r.id));
+        .in('project_role_id', openApplicationRoleIds);
 
       if (error) throw error;
       return data;
     },
     enabled: !!user?.id && openApplicationRoles.length > 0,
+    placeholderData: undefined,
   });
 
   // Fetch all applications for creator
@@ -256,16 +258,13 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
     mutationFn: async () => {
       if (!user?.id || !selectedRole) throw new Error('Invalid state');
 
-      const { error } = await supabase
-        .from('role_applications')
-        .insert({
-          project_role_id: selectedRole.id,
-          applicant_id: user.id,
-          message: applicationMessage.trim(),
-          reel_url: reelUrl.trim() || null,
-          resume_url: resumeFile?.url || null,
-          include_profile: includeProfile,
-        });
+      const { error } = await supabase.rpc('submit_jobs_role_application', {
+        p_role_id: selectedRole.id,
+        p_message: applicationMessage.trim(),
+        p_reel_url: reelUrl.trim() || null,
+        p_resume_url: resumeFile?.url || null,
+        p_include_profile: includeProfile,
+      });
 
       if (error) throw error;
     },
@@ -275,8 +274,10 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
       setApplyDialogOpen(false);
       resetForm();
     },
-    onError: (error: Error) => {
-      toast.error(error.message || 'Failed to submit application');
+    onError: (error: Error & { code?: string }) => {
+      const isDuplicateApplication = error.code === '23505' &&
+        error.message?.includes('"role_applications_project_role_id_applicant_id_key"');
+      toast.error(isDuplicateApplication ? 'You have already applied to this role.' : error.message || 'Failed to submit application');
     },
   });
 
@@ -288,12 +289,16 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
       applicantId?: string;
       roleName?: string;
     }) => {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('role_applications')
         .update({ status })
-        .eq('id', applicationId);
+        .eq('id', applicationId)
+        .select('id');
 
       if (error) throw error;
+      if (data?.length !== 1 || data[0].id !== applicationId) {
+        throw new Error('Application decision could not be confirmed.');
+      }
 
       // If accepted, add the applicant as a team member
       if (status === 'accepted' && applicantId) {
@@ -312,9 +317,15 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
       }
     },
     onSuccess: (_, variables) => {
+      setViewingApplication((current) => current?.id === variables.applicationId
+        ? { ...current, status: variables.status }
+        : current);
       queryClient.invalidateQueries({ queryKey: ['role-applications', projectId] });
       queryClient.invalidateQueries({ queryKey: ['project-members', projectId] });
       toast.success(variables.status === 'accepted' ? 'Application accepted! Team member added.' : 'Application updated');
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Failed to update application');
     },
   });
 
@@ -395,7 +406,7 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
   };
 
   const getApplicationStatus = (roleId: string) => {
-    return myApplications.find(a => a.project_role_id === roleId)?.status;
+    return applicationsPlaceholder ? undefined : myApplications.find(a => a.project_role_id === roleId)?.status;
   };
 
   const getStatusBadge = (status: string) => {
@@ -511,19 +522,38 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
                     ) : (
                       <Button
                         size="sm"
+                        disabled={!applicationsEnabled || !applicationsSuccess || applicationsPlaceholder}
                         onClick={() => {
                           setSelectedRole(role);
                           setApplyDialogOpen(true);
                         }}
                       >
-                        <Send className="w-4 h-4 mr-2" />
-                        Apply
+                        {applicationsError ? 'Application status unavailable' :
+                          applicationsPending || !applicationsEnabled || !applicationsSuccess || applicationsPlaceholder ? 'Checking application status...' : (
+                            <><Send className="w-4 h-4 mr-2" />Apply</>
+                          )}
                       </Button>
                     )
                   )}
                 </div>
               </div>
 
+              {isCreator && roleApplications.length > 0 && (
+                <div className="mt-3 space-y-2">
+                  {roleApplications.map((application) => (
+                    <div key={application.id} className="flex items-center justify-between gap-2">
+                      <span className="text-sm">{application.applicant_profile?.display_name || 'Unknown'}</span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setViewingApplication({ ...application, role_name: role.role_name })}
+                      >
+                        Review
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}
@@ -674,6 +704,26 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
           </div>
         </DialogContent>
       </Dialog>
+
+      <ApplicationDetailSheet
+        open={!!viewingApplication}
+        onOpenChange={(open) => { if (!open) setViewingApplication(null); }}
+        application={viewingApplication}
+        isCreator={isCreator}
+        onAccept={(applicationId, applicantId, roleName) =>
+          handleAcceptClick(applicationId, applicantId, viewingApplication?.applicant_profile?.display_name || 'Unknown', roleName)
+        }
+        onDecline={(applicationId) => updateApplicationStatus.mutate({ applicationId, status: 'rejected' })}
+      />
+      <AcceptApplicationDialog
+        open={acceptDialogOpen}
+        onOpenChange={setAcceptDialogOpen}
+        applicantName={pendingAccept?.applicantName || ''}
+        roleName={pendingAccept?.roleName || ''}
+        projectName={projectTitle}
+        isPending={updateApplicationStatus.isPending}
+        onConfirm={handleAcceptConfirm}
+      />
     </div>
   );
 };
