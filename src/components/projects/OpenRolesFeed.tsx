@@ -221,16 +221,13 @@ export const OpenRolesFeed: React.FC<{
   const submitApplication = useMutation({
     mutationFn: async () => {
       if (!user?.id || !selectedRole) throw new Error('Invalid state');
-      const { error } = await supabase
-        .from('role_applications')
-        .insert({
-          project_role_id: selectedRole.roleId,
-          applicant_id: user.id,
-          message: applicationMessage.trim(),
-          reel_url: reelUrl.trim() || null,
-          resume_url: resumeFile?.url || null,
-          include_profile: includeProfile,
-        });
+      const { error } = await supabase.rpc('submit_jobs_role_application', {
+        p_role_id: selectedRole.roleId,
+        p_message: applicationMessage.trim(),
+        p_reel_url: reelUrl.trim() || null,
+        p_resume_url: resumeFile?.url || null,
+        p_include_profile: includeProfile,
+      });
       if (error) throw error;
     },
     onSuccess: () => {

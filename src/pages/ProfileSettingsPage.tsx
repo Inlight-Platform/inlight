@@ -41,7 +41,7 @@ interface Profile {
   instagram_url: string | null;
   message_privacy: string;
   anonymous_event_rsvps?: boolean;
-  email_notifications: boolean;
+  email_notifications: boolean | null;
   union_status: string | null;
   representation: string | null;
   gear_list: string[] | null;
@@ -52,6 +52,10 @@ interface Profile {
 
 type MediaType = 'photo' | 'video' | 'audio' | 'document';
 type Visibility = 'public' | 'connections' | 'private';
+type JobsEmailFrequency = 'daily' | 'weekly' | 'off';
+
+const isJobsEmailFrequency = (value: unknown): value is JobsEmailFrequency =>
+  value === 'daily' || value === 'weekly' || value === 'off';
 
 const PROFILE_SETTINGS_FIELDS = `
   id,
@@ -268,7 +272,9 @@ const ProfileSettingsPage: React.FC = () => {
   const [instagramUrl, setInstagramUrl] = useState('');
   const [messagePrivacy, setMessagePrivacy] = useState('mutuals_only');
   const [anonymousEventRsvps, setAnonymousEventRsvps] = useState(false);
-  const [emailNotifications, setEmailNotifications] = useState(true);
+  const [emailNotifications, setEmailNotifications] = useState(false);
+  const [emailSaveError, setEmailSaveError] = useState('');
+  const [jobsFrequencySaveError, setJobsFrequencySaveError] = useState('');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [cropperOpen, setCropperOpen] = useState(false);
   const [cropperImageSrc, setCropperImageSrc] = useState('');
@@ -354,9 +360,26 @@ const ProfileSettingsPage: React.FC = () => {
 
       return {
         ...(profileByUserId as Profile),
-        email_notifications: notificationSettings?.email_notifications ?? true,
+        email_notifications: notificationSettings?.email_notifications === true,
+        emailNotificationsLoadFailed: Boolean(notificationSettingsError || !notificationSettings),
         anonymous_event_rsvps: Boolean(eventPrivacyProfile?.anonymous_event_rsvps),
       };
+    },
+    enabled: !!user?.id,
+  });
+
+  const jobsFrequencyQuery = useQuery({
+    queryKey: ['jobs-email-frequency', user?.id],
+    queryFn: async () => {
+      if (!user?.id) throw new Error('Not authenticated');
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('jobs_email_frequency')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data || !isJobsEmailFrequency(data.jobs_email_frequency)) throw new Error('Jobs email frequency unavailable');
+      return data.jobs_email_frequency;
     },
     enabled: !!user?.id,
   });
@@ -391,7 +414,7 @@ const ProfileSettingsPage: React.FC = () => {
       setInstagramUrl(((profile as unknown as { instagram_url?: string | null }).instagram_url) || '');
       setMessagePrivacy(profile.message_privacy || 'mutuals_only');
       setAnonymousEventRsvps(profile.anonymous_event_rsvps ?? false);
-      setEmailNotifications(profile.email_notifications ?? true);
+      setEmailNotifications(profile.email_notifications === true);
       // Professional details
       setUnionStatus(profile.union_status || '');
       setRepresentation(profile.representation || '');
@@ -421,6 +444,58 @@ const ProfileSettingsPage: React.FC = () => {
     },
     onError: (error: Error) => {
       toast.error(error.message || 'Failed to update profile');
+    },
+  });
+
+  const updateEmailNotifications = useMutation({
+    mutationFn: async (checked: boolean) => {
+      if (!user?.id) throw new Error('Not authenticated');
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({ email_notifications: checked })
+        .eq('user_id', user.id)
+        .select('email_notifications')
+        .maybeSingle();
+      if (error) throw error;
+      if (!data || data.email_notifications !== checked) throw new Error('Email preference was not saved');
+      return checked;
+    },
+    onSuccess: (checked) => {
+      setEmailNotifications(checked);
+      setEmailSaveError('');
+      queryClient.invalidateQueries({ queryKey: ['profile', user?.id] });
+      toast.success('Email preference updated');
+    },
+    onError: (error: Error) => {
+      setEmailSaveError(error.message || 'Failed to save email preference');
+      toast.error(error.message || 'Failed to save email preference');
+    },
+  });
+
+  const updateJobsEmailFrequency = useMutation({
+    mutationFn: async (frequency: JobsEmailFrequency) => {
+      if (!user?.id) throw new Error('Not authenticated');
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({ jobs_email_frequency: frequency })
+        .eq('user_id', user.id)
+        .select('jobs_email_frequency')
+        .maybeSingle();
+      if (error) throw error;
+      if (!data || data.jobs_email_frequency !== frequency) throw new Error('Jobs email frequency was not saved');
+      return frequency;
+    },
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: ['jobs-email-frequency', user?.id] });
+    },
+    onSuccess: (frequency) => {
+      queryClient.setQueryData(['jobs-email-frequency', user?.id], frequency);
+      setJobsFrequencySaveError('');
+      toast.success('Jobs email frequency updated');
+    },
+    onError: (error: Error) => {
+      setJobsFrequencySaveError(error.message || 'Failed to save Jobs email frequency');
+      toast.error(error.message || 'Failed to save Jobs email frequency');
     },
   });
 
@@ -942,15 +1017,46 @@ const ProfileSettingsPage: React.FC = () => {
                   <p className="text-sm text-muted-foreground">
                     Receive emails for new messages, role applications, and project invitations
                   </p>
+                  {(!profile || profile.emailNotificationsLoadFailed) && (
+                    <p className="text-sm text-destructive" role="alert">Unable to load email preference.</p>
+                  )}
+                  {emailSaveError && <p className="text-sm text-destructive" role="alert">{emailSaveError}</p>}
                 </div>
               </div>
               <Switch
                 checked={emailNotifications}
+                disabled={!profile || profile.emailNotificationsLoadFailed || updateEmailNotifications.isPending}
                 onCheckedChange={(checked) => {
-                  setEmailNotifications(checked);
-                  updateProfile.mutate({ email_notifications: checked });
+                  setEmailSaveError('');
+                  updateEmailNotifications.mutate(checked);
                 }}
               />
+            </div>
+            <div className="mt-4 space-y-2 p-4 border border-border rounded-lg">
+              <Label htmlFor="jobs-email-frequency">Jobs email frequency</Label>
+              <p className="text-sm text-muted-foreground">
+                Jobs emails also require email notifications to be enabled. Off applies only to Jobs emails. This frequency preference is not yet applied to delivery.
+              </p>
+              <Select
+                value={jobsFrequencyQuery.isError ? '' : jobsFrequencyQuery.data ?? ''}
+                disabled={!jobsFrequencyQuery.data || jobsFrequencyQuery.isError || updateJobsEmailFrequency.isPending}
+                onValueChange={(value) => {
+                  if (!isJobsEmailFrequency(value)) return;
+                  setJobsFrequencySaveError('');
+                  updateJobsEmailFrequency.mutate(value);
+                }}
+              >
+                <SelectTrigger id="jobs-email-frequency">
+                  <SelectValue placeholder={jobsFrequencyQuery.isLoading ? 'Loading frequency…' : 'Frequency unavailable'} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="daily">Daily</SelectItem>
+                  <SelectItem value="weekly">Weekly</SelectItem>
+                  <SelectItem value="off">Off</SelectItem>
+                </SelectContent>
+              </Select>
+              {jobsFrequencyQuery.isError && <p className="text-sm text-destructive" role="alert">Unable to load Jobs email frequency.</p>}
+              {jobsFrequencySaveError && <p className="text-sm text-destructive" role="alert">{jobsFrequencySaveError}</p>}
             </div>
           </CardContent>
         </Card>

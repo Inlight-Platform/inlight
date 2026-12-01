@@ -1159,6 +1159,117 @@ export type Database = {
         }
         Relationships: []
       }
+      jobs_email_summary_queue: {
+        Row: {
+          id: string
+          notification_id: string
+          event_kind: string
+          recipient_id: string
+          context_notification_id: string | null
+          status: string
+          attempts: number
+          claimed_at: string | null
+          last_attempt_at: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          notification_id: string
+          event_kind: string
+          recipient_id: string
+          context_notification_id?: string | null
+          status?: string
+          attempts?: number
+          claimed_at?: string | null
+          last_attempt_at?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          notification_id?: string
+          event_kind?: string
+          recipient_id?: string
+          context_notification_id?: string | null
+          status?: string
+          attempts?: number
+          claimed_at?: string | null
+          last_attempt_at?: string | null
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "jobs_email_summary_queue_notification_id_fkey"
+            columns: ["notification_id"]
+            isOneToOne: true
+            referencedRelation: "notifications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "jobs_email_summary_queue_context_notification_id_fkey"
+            columns: ["context_notification_id"]
+            isOneToOne: false
+            referencedRelation: "jobs_notification_email_context"
+            referencedColumns: ["notification_id"]
+          },
+        ]
+      }
+      jobs_email_summary_delivery: {
+        Row: {
+          id: string
+          recipient_id: string
+          status: string
+          item_count: number
+          sent_at: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          recipient_id: string
+          status?: string
+          item_count?: number
+          sent_at?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          recipient_id?: string
+          status?: string
+          item_count?: number
+          sent_at?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      jobs_notification_email_context: {
+        Row: {
+          notification_id: string
+          application_id: string
+          actor_id: string
+          recipient_id: string
+          role_id: string
+          action: string
+          created_at: string
+        }
+        Insert: {
+          notification_id: string
+          application_id: string
+          actor_id: string
+          recipient_id: string
+          role_id: string
+          action: string
+          created_at?: string
+        }
+        Update: {
+          notification_id?: string
+          application_id?: string
+          actor_id?: string
+          recipient_id?: string
+          role_id?: string
+          action?: string
+          created_at?: string
+        }
+        Relationships: []
+      }
       notifications: {
         Row: {
           body: string | null
@@ -1646,6 +1757,7 @@ export type Database = {
           email: string
           anonymous_event_rsvps: boolean
           email_notifications: boolean | null
+          jobs_email_frequency: string
           favorite_artist: string | null
           favorite_movie: string | null
           favorite_song: string | null
@@ -1695,6 +1807,7 @@ export type Database = {
           email: string
           anonymous_event_rsvps?: boolean
           email_notifications?: boolean | null
+          jobs_email_frequency?: string
           favorite_artist?: string | null
           favorite_movie?: string | null
           watchlist_public?: boolean
@@ -1744,6 +1857,7 @@ export type Database = {
           email?: string
           anonymous_event_rsvps?: boolean
           email_notifications?: boolean | null
+          jobs_email_frequency?: string
           favorite_artist?: string | null
           favorite_movie?: string | null
           favorite_song?: string | null
@@ -3356,6 +3470,14 @@ export type Database = {
       }
     }
     Functions: {
+      submit_jobs_role_application: {
+        Args: { p_role_id: string; p_message: string; p_reel_url: string | null; p_resume_url: string | null; p_include_profile: boolean }
+        Returns: string
+      }
+      accept_jobs_role_application: {
+        Args: { p_application_id: string }
+        Returns: string
+      }
       get_landing_track_cards: {
         Args: Record<PropertyKey, never>
         Returns: {

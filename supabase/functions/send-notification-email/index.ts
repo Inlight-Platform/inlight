@@ -96,18 +96,94 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
 
+    let jobsContextMatched = false;
+    const needsContext = record.type === "application" || record.type === "application_accepted";
+    let contextEstablished = !needsContext;
+    if (needsContext && typeof record.id === "string" && record.id) {
+      try {
+        const { data: context, error: contextError } = await supabase
+          .from("jobs_notification_email_context")
+          .select("notification_id, application_id, actor_id, recipient_id, role_id, action")
+          .eq("notification_id", record.id)
+          .maybeSingle();
+        if (contextError) {
+          console.warn("[send-notification-email] Jobs context lookup failed");
+        } else if (context === null) {
+          contextEstablished = true;
+        } else if (context && isRecordObject(record.data)) {
+          const data = record.data;
+          // Notification fields are client-updatable; protected context provides
+          // provenance only after every covered field matches.
+          const actionMatches = context.action === "submission"
+            ? record.type === "application" && data.applicant_id === context.actor_id
+            : context.action === "acceptance" && record.type === "application_accepted" && data.sender_id === context.actor_id;
+          if (typeof context.recipient_id === "string" && context.recipient_id &&
+            context.notification_id === record.id && context.recipient_id === record.user_id &&
+            typeof context.application_id === "string" && context.application_id && data.application_id === context.application_id &&
+            typeof context.actor_id === "string" && context.actor_id &&
+            typeof context.role_id === "string" && context.role_id && data.role_id === context.role_id && actionMatches) {
+            jobsContextMatched = true;
+            contextEstablished = true;
+          }
+        }
+      } catch {
+        console.warn("[send-notification-email] Jobs context lookup failed");
+      }
+    }
+
+    if (!contextEstablished) {
+      console.warn("[send-notification-email] Jobs context unavailable or mismatched; email suppressed");
+      return new Response(
+        JSON.stringify({ message: "Notification context unavailable" }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const isJobsEvent = record.type === "job_match" || jobsContextMatched;
+    if (!isJobsEvent && Deno.env.get("OTHER_NOTIFICATION_EMAILS_ENABLED") !== "true") {
+      console.log("[send-notification-email] Other notification emails disabled");
+      return new Response(
+        JSON.stringify({ message: "Other notification emails disabled" }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    console.log("[send-notification-email] Jobs context matched:", jobsContextMatched);
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("email, email_notifications, display_name")
+      .select(isJobsEvent ? "email, email_notifications, display_name, jobs_email_frequency" : "email, email_notifications, display_name")
       .eq("user_id", record.user_id)
       .maybeSingle();
 
     if (profileError) {
-      console.warn("[send-notification-email] Profile lookup failed, falling back to auth user:", profileError);
+      console.warn("[send-notification-email] Profile lookup failed:", profileError);
     }
 
-    let recipientEmail = profileError ? "" : profile?.email || "";
-    let emailNotifications = profileError ? undefined : profile?.email_notifications;
+    if (profileError || profile?.email_notifications !== true) {
+      console.log("[send-notification-email] Email notifications not enabled for user");
+      return new Response(
+        JSON.stringify({ message: "Email notifications disabled" }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // Unknown or missing Jobs frequency must never permit a Jobs email.
+    if (isJobsEvent && profile?.jobs_email_frequency !== "daily" && profile?.jobs_email_frequency !== "weekly") {
+      console.log("[send-notification-email] Jobs email frequency disabled or unavailable");
+      return new Response(
+        JSON.stringify({ message: "Jobs emails disabled" }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    if (record.type === "job_match" || (record.type === "application" && jobsContextMatched)) {
+      console.log("[send-notification-email] Jobs notification held for summary");
+      return new Response(
+        JSON.stringify({ message: "Jobs notification held for summary" }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    let recipientEmail = profile?.email || "";
     if (!recipientEmail) {
       const { data: authUser, error: authUserError } = await supabase.auth.admin.getUserById(record.user_id);
       if (authUserError || !authUser.user?.email) {
@@ -119,18 +195,9 @@ Deno.serve(async (req) => {
       }
 
       recipientEmail = authUser.user.email;
-      emailNotifications = emailNotifications ?? true;
     }
 
-    console.log("[send-notification-email] Recipient:", recipientEmail, "| email_notifications:", emailNotifications);
-
-    if (emailNotifications === false) {
-      console.log("[send-notification-email] Email notifications disabled for user");
-      return new Response(
-        JSON.stringify({ message: "Email notifications disabled" }),
-        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
+    console.log("[send-notification-email] Recipient:", recipientEmail, "| email_notifications:", profile?.email_notifications);
 
     const notificationType = record.type || "notification";
     const title = String(record.title || "New Notification");
@@ -140,11 +207,12 @@ Deno.serve(async (req) => {
 
     console.log("[send-notification-email] Notification type:", notificationType, "| title:", title);
 
+    const siteUrl = getSiteUrl();
     const { emailSubject, emailBody } = await buildEmailContent(
-      supabase, notificationType, title, body, data, getSiteUrl()
+      supabase, notificationType, title, body, data, siteUrl
     );
 
-    const html = wrapEmailTemplate(emailBody);
+    const html = wrapEmailTemplate(emailBody, siteUrl);
 
     // Send via Resend directly
     const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
@@ -287,8 +355,19 @@ async function buildEmailContent(
     `;
   } else if (!malformed && notificationType === "application_accepted" && typeof data.sender_id === "string" && data.sender_id && typeof data.project_id === "string" && data.project_id) {
     const senderName = await getDisplayName(supabase, data.sender_id);
-    const roleName = typeof data.role_name === "string" ? data.role_name || "a role" : "a role";
-    const projectTitle = typeof data.project_title === "string" ? data.project_title || "a project" : "a project";
+    let roleName = "a role";
+    let projectTitle = "a project";
+    if (typeof data.role_id === "string" && data.role_id) {
+      const { data: roleData } = await supabase
+        .from("project_roles")
+        .select("role_name, projects(title)")
+        .eq("id", data.role_id)
+        .single();
+      if (roleData) {
+        roleName = roleData.role_name || roleName;
+        projectTitle = getJoinedProjectTitle(roleData.projects) || projectTitle;
+      }
+    }
     const projectUrl = `${siteUrl}/projects/${data.project_id}`;
 
     emailSubject = `CONGRATULATIONS! You've just been hired!`;
@@ -365,7 +444,19 @@ async function getProjectCreatorDisplayName(
   return getDisplayName(supabase, fallbackUserId);
 }
 
-function wrapEmailTemplate(emailBody: string): string {
+function wrapEmailTemplate(emailBody: string, siteUrl: string): string {
+  let origin = DEFAULT_SITE_URL;
+  try {
+    const parsed = new URL(siteUrl);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") origin = parsed.origin;
+  } catch {
+    // Use the default origin for an invalid configured URL.
+  }
+  const settingsHref = `${origin}/settings`
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
   return `
     <!DOCTYPE html>
     <html>
@@ -390,7 +481,7 @@ function wrapEmailTemplate(emailBody: string): string {
               </tr>
               <tr>
                 <td style="padding:16px 32px;border-top:1px solid #e4e4e7;">
-                  <p style="margin:0;color:#a1a1aa;font-size:12px;">You received this because you have email notifications enabled. You can change this in your profile settings.</p>
+                  <p style="margin:0;color:#a1a1aa;font-size:12px;">You received this because you have email notifications enabled. You can change this in your <a href="${settingsHref}">profile settings</a>.</p>
                 </td>
               </tr>
             </table>

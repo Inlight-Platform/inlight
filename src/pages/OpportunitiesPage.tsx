@@ -76,10 +76,9 @@ const PostedJobApplications: React.FC<{
 
   const updateApplicationStatus = async (application: PostedJobApplication, status: string) => {
     if (application.source === 'project_role') {
-      const { error } = await supabase
-        .from('role_applications')
-        .update({ status })
-        .eq('id', application.id);
+      const { error } = status === 'accepted'
+        ? await supabase.rpc('accept_jobs_role_application', { p_application_id: application.id })
+        : await supabase.from('role_applications').update({ status }).eq('id', application.id);
 
       if (error) throw error;
 

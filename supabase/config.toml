@@ -51,3 +51,6 @@ enable_confirmations = true
 [auth.email.template.confirmation]
 subject = "Confirm your Inlight account"
 content_path = "./supabase/templates/confirmation.html"
+
+[functions.send-jobs-summary]
+verify_jwt = false
