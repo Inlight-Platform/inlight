@@ -384,6 +384,11 @@ const OpportunityDetailSheet: React.FC<OpportunityDetailSheetProps> = ({
               <CalendarPlus className="w-4 h-4" />
               Add to Calendar
             </Button>
+          ) : opportunity.actionType === 'external' && hasUsableExternalLink && isDeadlinePast ? (
+            <Button size="sm" disabled className="bg-primary text-primary-foreground hover:bg-primary/90 gap-1.5">
+              <ExternalLink className="w-4 h-4" />
+              Deadline passed
+            </Button>
           ) : opportunity.actionType === 'external' && hasUsableExternalLink ? (
             <Button
               size="sm"

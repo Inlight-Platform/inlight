@@ -119,6 +119,7 @@ const OpportunityCard: React.FC<OpportunityCardProps> = ({ opportunity, compact 
     if (opportunity.actionType === 'calendar') {
       handleAddToCalendar(e);
     } else if (opportunity.actionType === 'external' && hasUsableExternalLink) {
+      if (isDeadlinePassed(opportunity.deadline)) return;
       window.open(opportunity.linkUrl, '_blank', 'noopener,noreferrer');
     } else {
       if (!user) {

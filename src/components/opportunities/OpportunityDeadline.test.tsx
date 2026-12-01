@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OpportunityView } from '@/hooks/useOpportunities';
@@ -45,4 +45,54 @@ describe.each(['card', 'sheet'])('%s deadline', (kind) => {
 it('displays the calendar date on a compact card', () => {
   render(<MemoryRouter><OpportunityCard opportunity={opportunity('2099-02-02')} compact /></MemoryRouter>);
   expect(screen.getByText('Apply by Feb 2, 2099')).toBeTruthy();
+});
+
+const externalOpportunity = (deadline?: string): OpportunityView => ({
+  ...opportunity(deadline), actionType: 'external', linkUrl: 'https://example.test/apply', linkTitle: 'Apply on site',
+});
+
+const renderSheet = (job: OpportunityView) => render(<MemoryRouter>
+  <OpportunityDetailSheet opportunity={job} open onOpenChange={vi.fn()} posterProfile={null} hasApplied={false} onApply={vi.fn()} />
+</MemoryRouter>);
+
+describe('external application deadlines', () => {
+  it('replaces a passed external link with a disabled button', () => {
+    renderSheet(externalOpportunity('2000-02-02'));
+    expect(screen.getByRole('button', { name: 'Deadline passed' })).toBeDisabled();
+    expect(screen.queryByRole('link', { name: 'Apply on site' })).not.toBeInTheDocument();
+  });
+
+  it.each(['2099-02-02', undefined, 'invalid'])('preserves the external link for deadline %s', (deadline) => {
+    renderSheet(externalOpportunity(deadline));
+    expect(screen.getByRole('link', { name: 'Apply on site' })).toHaveAttribute('href', 'https://example.test/apply');
+  });
+
+  it.each([
+    { deadline: '2000-02-02', opens: false },
+    { deadline: '2099-02-02', opens: true },
+    { deadline: undefined, opens: true },
+    { deadline: 'invalid', opens: true },
+  ])('guards compact external clicks for deadline $deadline', ({ deadline, opens }) => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    render(<MemoryRouter><OpportunityCard opportunity={externalOpportunity(deadline)} compact /></MemoryRouter>);
+    fireEvent.click(screen.getByText('Synthetic Job'));
+    if (opens) expect(open).toHaveBeenCalledWith('https://example.test/apply', '_blank', 'noopener,noreferrer');
+    else expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+  });
+
+  it('updates an open sheet when its deadline passes', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T12:00:00Z'));
+      renderSheet(externalOpportunity('2026-01-01T12:00:01Z'));
+      expect(screen.getByRole('link', { name: 'Apply on site' })).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(1001); });
+      expect(screen.getByRole('button', { name: 'Deadline passed' })).toBeDisabled();
+      expect(screen.queryByRole('link', { name: 'Apply on site' })).not.toBeInTheDocument();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
 });

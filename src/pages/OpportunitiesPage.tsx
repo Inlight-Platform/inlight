@@ -1004,11 +1004,13 @@ const OpportunitiesPage: React.FC = () => {
           {user && <TabsContent value="expired" className="space-y-4">
             {expiredOpportunities.length > 0 || expiredRoleCount > 0 || rolesLoading ? (
               <>
+              {expiredOpportunities.length > 0 && <h2 className="text-sm font-semibold">Jobs</h2>}
               <div className="grid gap-4 md:grid-cols-2">
                 {expiredOpportunities.map((opportunity) => (
                   <OpportunityCard key={opportunity.id} opportunity={opportunity} />
                 ))}
               </div>
+              {expiredRoleCount > 0 && <h2 className="text-sm font-semibold">Project roles</h2>}
               <OpenRolesFeed roleState="expired" />
               </>
             ) : (
