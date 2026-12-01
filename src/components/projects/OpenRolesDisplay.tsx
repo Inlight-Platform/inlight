@@ -22,6 +22,7 @@ import {
 import { toast } from 'sonner';
 import { ApplicationDetailSheet } from './ApplicationDetailSheet';
 import { AcceptApplicationDialog } from './AcceptApplicationDialog';
+import { isDeadlinePassed, useDeadlineRefresh } from '@/lib/opportunityCalendar';
 
 interface OpenRole {
   id: string;
@@ -59,11 +60,14 @@ interface RoleApplication {
 interface OpenRolesDisplayProps {
   projectId: string;
   creatorId: string;
+  projectEndDate?: string | null;
   isProjectMember?: boolean;
   onDeleteRole?: (roleId: string) => void;
 }
 
-export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, creatorId, isProjectMember = false, onDeleteRole }) => {
+export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, creatorId, projectEndDate, isProjectMember = false, onDeleteRole }) => {
+  useDeadlineRefresh([projectEndDate]);
+  const deadlinePassed = isDeadlinePassed(projectEndDate);
   const { user } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -257,6 +261,7 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
   const submitApplication = useMutation({
     mutationFn: async () => {
       if (!user?.id || !selectedRole) throw new Error('Invalid state');
+      if (isDeadlinePassed(projectEndDate)) throw new Error('Deadline passed');
 
       const { error } = await supabase.rpc('submit_jobs_role_application', {
         p_role_id: selectedRole.id,
@@ -519,6 +524,8 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
                   {canApplyToRole && (
                     applicationStatus ? (
                       getStatusBadge(applicationStatus)
+                    ) : deadlinePassed ? (
+                      <span className="text-sm text-muted-foreground">Deadline passed</span>
                     ) : (
                       <Button
                         size="sm"
@@ -686,10 +693,11 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
           </div>
 
           <div className="shrink-0">
+            {deadlinePassed && <p className="mb-2 text-sm text-destructive">Deadline passed</p>}
             <Button
               className="w-full"
               onClick={() => submitApplication.mutate()}
-              disabled={!applicationMessage.trim() || submitApplication.isPending}
+              disabled={deadlinePassed || !applicationMessage.trim() || submitApplication.isPending}
             >
               {submitApplication.isPending ? (
                 <>

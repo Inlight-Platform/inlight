@@ -175,12 +175,12 @@ describe('OpenRolesDisplay decision update', () => {
   });
 });
 
-const renderApplicant = async (creatorId = 'owner-1') => {
+const renderApplicant = async (creatorId = 'owner-1', projectEndDate?: string | null) => {
   const { OpenRolesDisplay } = await import('@/components/projects/OpenRolesDisplay');
   render(
     <MemoryRouter>
       <QueryClientProvider client={queryClient}>
-        <OpenRolesDisplay projectId="project-1" creatorId={creatorId} />
+        <OpenRolesDisplay projectId="project-1" creatorId={creatorId} projectEndDate={projectEndDate} />
         <Toaster />
       </QueryClientProvider>
     </MemoryRouter>,
@@ -276,6 +276,59 @@ describe('OpenRolesDisplay application lookup', () => {
     expect(await screen.findByRole('button', { name: 'Review' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument();
     expect(screen.queryByText(/Interested in joining\?/)).not.toBeInTheDocument();
+  });
+});
+
+describe('OpenRolesDisplay project deadline', () => {
+  beforeEach(() => { calls.userId = 'applicant-1'; });
+
+  it.each([undefined, null, 'invalid', '2099-01-01'])('keeps Apply for deadline %s', async (deadline) => {
+    await renderApplicant('owner-1', deadline);
+    expect(await screen.findByRole('button', { name: 'Apply' })).toBeEnabled();
+  });
+
+  it('replaces Apply after the deadline', async () => {
+    await renderApplicant('owner-1', '2000-01-01');
+    expect(await screen.findByText('Deadline passed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument();
+  });
+
+  it.each(['pending', 'accepted', 'rejected'])('preserves the %s application badge', async (status) => {
+    calls.lookup.mockResolvedValueOnce({ data: [{ project_role_id: 'role-1', status }], error: null });
+    await renderApplicant('owner-1', '2000-01-01');
+    expect(await screen.findByText(status === 'rejected' ? 'Declined' : status === 'pending' ? 'Pending' : 'Accepted')).toBeInTheDocument();
+    expect(screen.queryByText('Deadline passed')).not.toBeInTheDocument();
+  });
+
+  it('keeps creator review controls after the deadline', async () => {
+    calls.userId = 'owner-1';
+    await renderApplicant('owner-1', '2000-01-01');
+    expect(await screen.findByRole('button', { name: 'Review' })).toBeInTheDocument();
+    expect(screen.queryByText('Deadline passed')).not.toBeInTheDocument();
+  });
+
+  it('keeps assigned roles unchanged after the deadline', async () => {
+    calls.userId = 'owner-1';
+    await renderApplicant('owner-1', '2000-01-01');
+    await screen.findByRole('button', { name: 'Review' });
+    act(() => {
+      queryClient.setQueryData(['open-roles', 'project-1'], [
+        { id: 'role-1', role_name: 'Sound Mixer', assigned_user_id: 'invitee-1', project_id: 'project-1' },
+      ]);
+    });
+    expect(await screen.findByText(/Invited:/)).toBeInTheDocument();
+    expect(screen.queryByText('Deadline passed')).not.toBeInTheDocument();
+  });
+
+  it('blocks an open dialog when the deadline passes', async () => {
+    await renderApplicant('owner-1', new Date(Date.now() + 1000).toISOString());
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
+    fireEvent.change(await screen.findByLabelText('Message *'), { target: { value: 'I would like to apply.' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Submit Application' })).toBeDisabled(), { timeout: 3000 });
+    expect(screen.getByRole('button', { name: 'Submit Application' })).toBeDisabled();
+    expect(screen.getAllByText('Deadline passed').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Application' }));
+    expect(calls.rpc).not.toHaveBeenCalledWith('submit_jobs_role_application', expect.anything());
   });
 });
 

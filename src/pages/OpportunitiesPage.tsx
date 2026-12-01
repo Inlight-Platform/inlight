@@ -513,6 +513,10 @@ const OpportunitiesPage: React.FC = () => {
   const [remoteOnly, setRemoteOnly] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState('all');
   const [activeTab, setActiveTab] = useState('discover');
+  const visibleTab = !user && activeTab === 'expired' ? 'discover' : activeTab;
+  useEffect(() => {
+    if (!user && activeTab === 'expired') setActiveTab('discover');
+  }, [user, activeTab]);
   const [credits, setCredits] = useState(0);
 
   // Load credits from the server. The Stripe webhook is the only thing that
@@ -934,17 +938,17 @@ const OpportunitiesPage: React.FC = () => {
       </header>
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+        <Tabs value={visibleTab} onValueChange={setActiveTab} className="space-y-6">
           <div className="overflow-x-auto scrollbar-thin -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex sm:justify-center">
             <TabsList className="inline-flex w-auto min-w-full sm:min-w-0 bg-card border border-border">
               <TabsTrigger value="discover" className="data-[state=active]:bg-[hsl(var(--neon-opportunities))]/20 whitespace-nowrap">
                 <TrendingUp className="w-4 h-4 mr-2" />
                 Discover
               </TabsTrigger>
-              <TabsTrigger value="expired" className="data-[state=active]:bg-[hsl(var(--neon-opportunities))]/20 whitespace-nowrap">
+              {user && <TabsTrigger value="expired" className="data-[state=active]:bg-[hsl(var(--neon-opportunities))]/20 whitespace-nowrap">
                 <Clock className="w-4 h-4 mr-2" />
                 Expired ({expiredOpportunities.length + expiredRoleCount})
-              </TabsTrigger>
+              </TabsTrigger>}
               {canViewMyApplications && (
                 <TabsTrigger value="my-applications" className="data-[state=active]:bg-[hsl(var(--neon-opportunities))]/20 whitespace-nowrap">
                   <Briefcase className="w-4 h-4 mr-2" />
@@ -997,7 +1001,7 @@ const OpportunitiesPage: React.FC = () => {
           </TabsContent>
 
           {/* Expired Tab */}
-          <TabsContent value="expired" className="space-y-4">
+          {user && <TabsContent value="expired" className="space-y-4">
             {expiredOpportunities.length > 0 || expiredRoleCount > 0 || rolesLoading ? (
               <>
               <div className="grid gap-4 md:grid-cols-2">
@@ -1016,7 +1020,7 @@ const OpportunitiesPage: React.FC = () => {
                 </p>
               </div>
             )}
-          </TabsContent>
+          </TabsContent>}
 
           {canReviewApplications && (
             <TabsContent value="applications" className="space-y-4">

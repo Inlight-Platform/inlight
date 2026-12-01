@@ -1168,6 +1168,7 @@ const ProjectDetailPage: React.FC = () => {
                 <OpenRolesDisplay 
                   projectId={resolvedProjectId!}
                   creatorId={project.creator_id}
+                  projectEndDate={project.end_date}
                   isProjectMember={isMember}
                   onDeleteRole={canAdministerProject ? (roleId) => deleteRoleMutation.mutate(roleId) : undefined}
                 />

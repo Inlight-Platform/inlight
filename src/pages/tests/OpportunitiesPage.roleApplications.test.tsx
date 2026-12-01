@@ -195,4 +195,27 @@ describe('expired project role count', () => {
     fireEvent.mouseDown(expired, { button: 0, ctrlKey: false });
     expect(await screen.findByText('Expired role list')).toBeTruthy();
   });
+
+  it('hides the expired tab and content for signed-out visitors, including with a URL parameter', () => {
+    state.user = null;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<MemoryRouter initialEntries={['/jobs?tab=expired']}><QueryClientProvider client={client}><OpportunitiesPage /></QueryClientProvider></MemoryRouter>);
+    expect(screen.getByRole('tab', { name: 'Discover' })).toHaveAttribute('data-state', 'active');
+    expect(screen.queryByRole('tab', { name: /expired/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Expired role list')).not.toBeInTheDocument();
+  });
+
+  it('returns to Discover and removes expired content when the user signs out', async () => {
+    state.projectRoles = [{ roleId: 'past', roleName: 'Past', projectId: 'p', projectTitle: 'Project', projectDeadline: '2000-01-01', createdAt: '2000-01-01' }];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const page = <MemoryRouter><QueryClientProvider client={client}><OpportunitiesPage /></QueryClientProvider></MemoryRouter>;
+    const view = render(page);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /expired \(1\)/i }), { button: 0, ctrlKey: false });
+    expect(await screen.findByText('Expired role list')).toBeInTheDocument();
+    state.user = null;
+    view.rerender(<MemoryRouter><QueryClientProvider client={client}><OpportunitiesPage /></QueryClientProvider></MemoryRouter>);
+    expect(screen.getByRole('tab', { name: 'Discover' })).toHaveAttribute('data-state', 'active');
+    expect(screen.queryByRole('tab', { name: /expired/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Expired role list')).not.toBeInTheDocument();
+  });
 });
