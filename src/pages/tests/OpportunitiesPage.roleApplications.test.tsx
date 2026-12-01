@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OpportunitiesPage from '../OpportunitiesPage';
+import { isDeadlinePassed } from '@/lib/opportunityCalendar';
 
 const state = vi.hoisted(() => ({
   user: { id: 'owner' } as { id: string } | null,
@@ -13,6 +14,7 @@ const state = vi.hoisted(() => ({
   review: false,
   opportunities: [] as unknown[],
   projectRoles: [] as Array<{ roleId: string; roleName: string; projectId: string; projectTitle: string; projectDeadline: string | null; createdAt: string }>,
+  rolesLoading: false,
   tableRows: {} as Record<string, unknown[]>,
   update: vi.fn(), insert: vi.fn(), membershipError: null as Error | null,
   toastError: vi.fn(), toastSuccess: vi.fn(),
@@ -24,8 +26,11 @@ vi.mock('@/hooks/useFeatureAccess', () => ({ useFeatureAccess: () => ({ canManag
 vi.mock('@/hooks/useOpportunities', () => ({ useOpportunities: () => ({ opportunities: state.opportunities, isLoading: false, isError: false, deleteOpportunity: vi.fn() }) }));
 vi.mock('sonner', () => ({ toast: { error: state.toastError, success: state.toastSuccess } }));
 vi.mock('@/components/projects/AcceptApplicationDialog', () => ({ AcceptApplicationDialog: ({ open, onConfirm }: { open: boolean; onConfirm: (message: string) => void }) => open ? <button onClick={() => onConfirm('')}>Confirm acceptance</button> : null }));
-vi.mock('@/components/projects/useOpenRoles', () => ({ useOpenRoles: () => ({ data: state.projectRoles, isLoading: false }) }));
-vi.mock('@/components/projects/OpenRolesFeed', () => ({ OpenRolesFeed: ({ roleState }: { roleState?: string }) => roleState === 'expired' ? <div>Expired role list</div> : null }));
+vi.mock('@/components/projects/useOpenRoles', () => ({ useOpenRoles: () => ({ data: state.projectRoles, isLoading: state.rolesLoading }) }));
+vi.mock('@/components/projects/OpenRolesFeed', () => ({ OpenRolesFeed: ({ roleState }: { roleState?: string }) => roleState === 'expired'
+  ? state.rolesLoading ? <div>Loading role list</div> : state.projectRoles.some(role => isDeadlinePassed(role.projectDeadline)) ? <div>Expired role list</div> : null
+  : null }));
+vi.mock('@/components/opportunities/OpportunityCard', () => ({ default: ({ opportunity }: { opportunity: { title: string } }) => <div>{opportunity.title}</div> }));
 vi.mock('@/components/opportunities/OpportunityFilters', () => ({ default: () => null }));
 vi.mock('@/components/opportunities/OpportunityCreator', () => ({ default: () => null }));
 vi.mock('@/components/opportunities/OpportunityDetailSheet', () => ({ default: () => null }));
@@ -60,7 +65,7 @@ const renderPage = () => {
 };
 beforeEach(() => {
   state.user = { id: 'owner' }; state.rows = []; state.error = null; state.rpc.mockReset();
-  state.review = false; state.opportunities = []; state.projectRoles = []; state.tableRows = {}; state.membershipError = null;
+  state.review = false; state.opportunities = []; state.projectRoles = []; state.rolesLoading = false; state.tableRows = {}; state.membershipError = null;
   state.update.mockReset(); state.insert.mockReset(); state.toastError.mockReset(); state.toastSuccess.mockReset();
   state.rpc.mockImplementation(async (name: string) => name === 'get_my_role_applications_for_jobs'
     ? { data: state.error ? null : state.rows, error: state.error } : { data: 'application-1', error: null });
@@ -185,6 +190,32 @@ describe('role applications', () => {
 });
 
 describe('expired project role count', () => {
+  it.each([
+    { jobs: true, roles: true, count: 2 },
+    { jobs: true, roles: false, count: 1 },
+    { jobs: false, roles: true, count: 1 },
+    { jobs: false, roles: false, count: 0 },
+  ])('shows headings for populated groups: jobs=$jobs roles=$roles', async ({ jobs, roles, count }) => {
+    if (jobs) state.opportunities = [{ id: 'expired-job', title: 'Expired job card', deadline: '2000-01-01', createdAt: '2000-01-01', tags: [], roles: [], description: '' }];
+    if (roles) state.projectRoles = [{ roleId: 'past', roleName: 'Past', projectId: 'p', projectTitle: 'Project', projectDeadline: '2000-01-01', createdAt: '2000-01-01' }];
+    renderPage();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: `Expired (${count})` }), { button: 0, ctrlKey: false });
+    expect(Boolean(screen.queryByRole('heading', { name: 'Jobs', level: 2 }))).toBe(jobs);
+    expect(Boolean(screen.queryByRole('heading', { name: 'Project roles' }))).toBe(roles);
+    if (jobs) expect(screen.getByRole('heading', { name: 'Jobs', level: 2 }).compareDocumentPosition(screen.getByText('Expired job card')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    if (roles) expect(screen.getByRole('heading', { name: 'Project roles' }).compareDocumentPosition(screen.getByText('Expired role list')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    if (jobs && roles) expect(screen.getByText('Expired job card').compareDocumentPosition(screen.getByRole('heading', { name: 'Project roles' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    if (!jobs && !roles) expect(screen.getByText('No expired opportunities')).toBeInTheDocument();
+  });
+
+  it('keeps the role feed mounted while loading without a premature heading', () => {
+    state.rolesLoading = true;
+    renderPage();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Expired (0)' }), { button: 0, ctrlKey: false });
+    expect(screen.getByText('Loading role list')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Project roles' })).not.toBeInTheDocument();
+  });
+
   it('includes passed roles with expired opportunities and renders the role list', async () => {
     state.projectRoles = [
       { roleId: 'past', roleName: 'Past', projectId: 'p', projectTitle: 'Project', projectDeadline: '2000-01-01', createdAt: '2000-01-01' },
