@@ -64,14 +64,27 @@ describe('useOpportunities query', () => {
     mock.user = signedIn ? { id: 'viewer' } : null;
     mock.responses[`${canonical}:canonical`] = { data: [{ ...publicRow, posted_by: signedIn ? 'owner' : null }], error: null };
     mock.responses[`${posts}:marked`] = { data: [post], error: null };
-    mock.responses[`${posts}:linked`] = { data: [post], error: null };
     const result = await load();
     expect(mock.calls.filter(([table, action]) => table === canonical && action === 'select')).toEqual([[canonical, 'select', '*']]);
-    expect(mock.calls.filter(([table, action]) => table === posts && action === 'select')).toEqual([[posts, 'select', fields], [posts, 'select', fields]]);
+    expect(mock.calls.filter(([table, action]) => table === posts && action === 'select')).toEqual([[posts, 'select', fields]]);
     expect(mock.calls).toContainEqual([posts, 'like', 'content', '🎯%']);
-    expect(mock.calls).toContainEqual([posts, 'not', 'link_url', 'is', null]);
-    expect(mock.calls.filter(([, action]) => action === 'order')).toEqual([[canonical, 'order', 'created_at', { ascending: false }], [posts, 'order', 'created_at', { ascending: false }], [posts, 'order', 'created_at', { ascending: false }]]);
-    expect(result).toEqual([expect.objectContaining({ id: 'post-id', title: 'Feed job' }), expect.objectContaining({ id: 'public-id', postedBy: signedIn ? 'owner' : '' })]);
+    expect(mock.calls).not.toContainEqual([posts, 'not', 'link_url', 'is', null]);
+    expect(mock.calls.filter(([, action]) => action === 'order')).toEqual([[canonical, 'order', 'created_at', { ascending: false }], [posts, 'order', 'created_at', { ascending: false }]]);
+    expect(result).toEqual([expect.objectContaining({ id: 'post-id', title: 'Feed job', type: 'job' }), expect.objectContaining({ id: 'public-id', postedBy: signedIn ? 'owner' : '' })]);
+  });
+
+  it('does not import a linked update without the job marker', async () => {
+    mock.responses['posts_public_browse:linked'] = { data: [{ ...post, id: 'event', content: 'Join us for an evening of filmmaking', link_title: 'RSVP' }], error: null };
+    expect(await load()).toEqual([]);
+    expect(mock.calls).not.toContainEqual(['posts_public_browse', 'not', 'link_url', 'is', null]);
+  });
+
+  it('imports a marked post with a URL in its content but excludes one without a usable URL', async () => {
+    mock.responses['posts_public_browse:marked'] = { data: [
+      { ...post, id: 'content-link', content: '🎯 A job\nhttps://example.org/apply', link_url: null },
+      { ...post, id: 'no-link', content: '🎯 A job without a link', link_url: null },
+    ], error: null };
+    expect(await load()).toEqual([expect.objectContaining({ id: 'content-link', type: 'job', linkUrl: 'https://example.org/apply' })]);
   });
 
   it.each(['title', 'description', 'type', 'status', 'is_remote', 'experience_level', 'is_featured', 'created_at'])('skips a public row with null %s and keeps valid data', async (field) => {
@@ -84,11 +97,10 @@ describe('useOpportunities query', () => {
     expect(await load()).toEqual([expect.objectContaining({ title: '', description: '', isRemote: false, isFeatured: false, skills: [], roles: [], location: 'Remote', actionType: 'apply' })]);
   });
 
-  it('continues with both feed queries after a canonical rejection and deduplicates by URL', async () => {
+  it('continues with marked feed jobs after a canonical rejection and deduplicates by URL', async () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     mock.responses['opportunities_public_browse:canonical'] = Promise.reject(new Error('unavailable'));
-    mock.responses['posts_public_browse:marked'] = { data: [post], error: null };
-    mock.responses['posts_public_browse:linked'] = { data: [{ ...post, id: 'second' }], error: null };
+    mock.responses['posts_public_browse:marked'] = { data: [post, { ...post, id: 'second' }], error: null };
     expect(await load()).toEqual([expect.objectContaining({ id: 'post-id' })]);
     expect(warning).toHaveBeenCalledWith('Canonical opportunities failed to load; showing public feed jobs only.', expect.any(Error));
   });
@@ -98,7 +110,7 @@ describe('useOpportunities query', () => {
     const clear = vi.spyOn(globalThis, 'clearTimeout');
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     mock.responses['opportunities_public_browse:canonical'] = new Promise(() => undefined);
-    mock.responses['posts_public_browse:linked'] = { data: [post], error: null };
+    mock.responses['posts_public_browse:marked'] = { data: [post], error: null };
     const result = load();
     await vi.advanceTimersByTimeAsync(10000);
     expect(await result).toEqual([expect.objectContaining({ id: 'post-id' })]);

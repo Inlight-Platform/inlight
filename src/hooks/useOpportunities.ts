@@ -247,35 +247,18 @@ export function useOpportunities() {
       };
 
       const loadFeedJobPosts = async () => {
-        const [markedJobs, linkedPosts] = await Promise.all([
-          withTimeout(
-            buildPublicPostQuery().like('content', '🎯%'),
-            'Loading marked feed jobs'
-          ).catch((error) => {
-            console.warn('Marked feed job posts failed to load.', error);
-            return { data: [], error: null };
-          }),
-          withTimeout(
-            buildPublicPostQuery().not('link_url', 'is', null),
-            'Loading linked feed opportunities'
-          ).catch((error) => {
-            console.warn('Linked public posts failed to load.', error);
-            return { data: [], error: null };
-          }),
-        ]);
+        const markedJobs = await withTimeout(
+          buildPublicPostQuery().like('content', '🎯%'),
+          'Loading marked feed jobs'
+        ).catch((error) => {
+          console.warn('Marked feed job posts failed to load.', error);
+          return { data: [], error: null };
+        });
 
         if (markedJobs.error) {
           console.warn('Marked feed job posts failed to load.', markedJobs.error);
         }
-        if (linkedPosts.error) {
-          console.warn('Linked public posts failed to load.', linkedPosts.error);
-        }
-
-        const rowsById = new Map<string, DBJobPost>();
-        [...(markedJobs.data || []), ...(linkedPosts.data || [])]
-          .forEach((row) => rowsById.set(row.id, row));
-
-        return Array.from(rowsById.values());
+        return markedJobs.data || [];
       };
 
       const jobPostRows = await loadFeedJobPosts();
