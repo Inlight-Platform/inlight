@@ -1,5 +1,6 @@
 import { JOBS_ENABLED } from '@/lib/featureFlags';
 import React, { useRef, useState } from 'react';
+import { isDeadlinePassed, useDeadlineRefresh } from '@/lib/opportunityCalendar';
 import { isPast } from 'date-fns';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { safeBack } from '@/lib/safeBack';
@@ -421,8 +422,10 @@ const MySavesPage: React.FC = () => {
     const { deadline, status } = getJobStatus(item);
     if (status === 'closed') return true;
     if (!deadline) return false;
-    return isPast(new Date(deadline));
+    return isDeadlinePassed(deadline);
   };
+
+  useDeadlineRefresh(savedJobs.map(item => getJobStatus(item).deadline));
 
   const activeJobs = savedJobs.filter(i => !isJobExpired(i));
   const expiredJobs = savedJobs.filter(i => isJobExpired(i));

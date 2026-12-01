@@ -29,6 +29,7 @@ describe.each(['card', 'sheet'])('%s deadline', (kind) => {
     { deadline: undefined, expected: null },
     { deadline: 'invalid', expected: null },
     { deadline: '2099-02-02T12:00:00', expected: 'Feb 2, 2099 · 12:00 PM' },
+    { deadline: '2099-02-02', expected: 'Apply by Feb 2, 2099' },
     { deadline: '2000-02-02T12:00:00', expected: 'Deadline passed' },
   ])('renders deadline $deadline appropriately', ({ deadline, expected }) => {
     const job = opportunity(deadline);
@@ -39,4 +40,9 @@ describe.each(['card', 'sheet'])('%s deadline', (kind) => {
     if (expected) expect(screen.getByText(expected)).toBeTruthy();
     else expect(screen.queryByText(/apply by|deadline|date tbd/i)).toBeNull();
   });
+});
+
+it('displays the calendar date on a compact card', () => {
+  render(<MemoryRouter><OpportunityCard opportunity={opportunity('2099-02-02')} compact /></MemoryRouter>);
+  expect(screen.getByText('Apply by Feb 2, 2099')).toBeTruthy();
 });

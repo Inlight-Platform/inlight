@@ -1,6 +1,7 @@
 import { JOBS_ENABLED } from '@/lib/featureFlags';
 import React, { useState, useMemo, useEffect } from 'react';
-import { format, isPast } from 'date-fns';
+import { format } from 'date-fns';
+import { parseDeadlineDate, isDeadlinePassed, useDeadlineRefresh } from '@/lib/opportunityCalendar';
 import { Plus, Briefcase, TrendingUp, Clock, Loader2, Users, ExternalLink, FileText, ArrowLeft, ChevronRight } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -19,6 +20,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useAdmin } from '@/hooks/useAdmin';
 import { useFeatureAccess } from '@/hooks/useFeatureAccess';
 import { OpenRolesFeed } from '@/components/projects/OpenRolesFeed';
+import { useOpenRoles } from '@/components/projects/useOpenRoles';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
@@ -69,6 +71,7 @@ const PostedJobApplications: React.FC<{
   applications: PostedJobApplication[];
   isLoading: boolean;
 }> = ({ postedJobs, applications, isLoading }) => {
+  useDeadlineRefresh(postedJobs.map(job => job.deadline));
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
@@ -177,7 +180,7 @@ const PostedJobApplications: React.FC<{
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {postedJobs.map((job) => {
             const jobApplications = applicationsByJob.get(job.id) || [];
-            const deadlineDate = job.deadline ? new Date(job.deadline) : null;
+            const deadlineDate = parseDeadlineDate(job.deadline);
             const applyBy = deadlineDate && !isNaN(deadlineDate.getTime())
               ? deadlineDate
               : null;
@@ -214,7 +217,7 @@ const PostedJobApplications: React.FC<{
                   </Badge>
                   {applyBy && (
                     <span className="text-xs text-muted-foreground">
-                      {isPast(applyBy) ? 'Deadline passed' : `Apply by ${format(applyBy, 'MMM d, yyyy')}`}
+                      {isDeadlinePassed(job.deadline) ? 'Deadline passed' : `Apply by ${format(applyBy, 'MMM d, yyyy')}`}
                     </span>
                   )}
                 </div>
@@ -497,6 +500,8 @@ const OpportunitiesPage: React.FC = () => {
   const { isAdmin } = useAdmin();
   const { canManageJobs, showRestrictedToast } = useFeatureAccess();
   const { opportunities: allOpportunities, isLoading, isError, deleteOpportunity } = useOpportunities();
+  const { data: projectRoles = [], isLoading: rolesLoading } = useOpenRoles();
+  useDeadlineRefresh([...allOpportunities.map(item => item.deadline), ...projectRoles.map(role => role.projectDeadline)]);
   
   const [showCreator, setShowCreator] = useState(false);
   const [opportunityToEdit, setOpportunityToEdit] = useState<OpportunityView | null>(null);
@@ -601,19 +606,14 @@ const OpportunitiesPage: React.FC = () => {
     [allOpportunities, user]
   );
 
-  const openOpportunities = useMemo(() => 
-    filteredOpportunities
-      .filter(o => o.status === 'open' && !(o.deadline && new Date(o.deadline) < new Date()))
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
-    [filteredOpportunities]
-  );
+  const openOpportunities = filteredOpportunities
+    .filter(o => o.status === 'open' && !isDeadlinePassed(o.deadline))
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-  const expiredOpportunities = useMemo(() => 
-    allOpportunities
-      .filter(o => o.deadline && new Date(o.deadline) < new Date())
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
-    [allOpportunities]
-  );
+  const expiredOpportunities = allOpportunities
+    .filter(o => isDeadlinePassed(o.deadline))
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const expiredRoleCount = projectRoles.filter(role => isDeadlinePassed(role.projectDeadline)).length;
 
   const postedOpportunityMap = useMemo(() => {
     if (!user) return new Map<string, OpportunityView>();
@@ -943,7 +943,7 @@ const OpportunitiesPage: React.FC = () => {
               </TabsTrigger>
               <TabsTrigger value="expired" className="data-[state=active]:bg-[hsl(var(--neon-opportunities))]/20 whitespace-nowrap">
                 <Clock className="w-4 h-4 mr-2" />
-                Expired ({expiredOpportunities.length})
+                Expired ({expiredOpportunities.length + expiredRoleCount})
               </TabsTrigger>
               {canViewMyApplications && (
                 <TabsTrigger value="my-applications" className="data-[state=active]:bg-[hsl(var(--neon-opportunities))]/20 whitespace-nowrap">
@@ -998,12 +998,15 @@ const OpportunitiesPage: React.FC = () => {
 
           {/* Expired Tab */}
           <TabsContent value="expired" className="space-y-4">
-            {expiredOpportunities.length > 0 ? (
+            {expiredOpportunities.length > 0 || expiredRoleCount > 0 || rolesLoading ? (
+              <>
               <div className="grid gap-4 md:grid-cols-2">
                 {expiredOpportunities.map((opportunity) => (
                   <OpportunityCard key={opportunity.id} opportunity={opportunity} />
                 ))}
               </div>
+              <OpenRolesFeed roleState="expired" />
+              </>
             ) : (
               <div className="text-center py-12">
                 <Clock className="w-12 h-12 mx-auto text-muted-foreground mb-4" />

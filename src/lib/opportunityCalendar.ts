@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { OpportunityView } from '@/hooks/useOpportunities';
 
 const DEFAULT_EVENT_DURATION_MS = 2 * 60 * 60 * 1000;
@@ -15,6 +16,51 @@ export const parseOpportunityDate = (value?: string | null) => {
 
   const parsed = new Date(value);
   return isValidDate(parsed) ? parsed : null;
+};
+
+// Date-only deadlines are calendar days in the viewer's local timezone.
+export const parseDeadlineDate = (value?: string | null) => {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return parseOpportunityDate(value);
+  const [, year, month, day] = match;
+  const parsed = new Date(0);
+  parsed.setFullYear(Number(year), Number(month) - 1, Number(day));
+  parsed.setHours(0, 0, 0, 0);
+  return parsed.getFullYear() === Number(year) && parsed.getMonth() === Number(month) - 1 && parsed.getDate() === Number(day)
+    ? parsed : null;
+};
+
+export const isDeadlinePassed = (value?: string | null, now = new Date()) => {
+  const date = parseDeadlineDate(value);
+  if (!date) return false;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value!)) {
+    date.setDate(date.getDate() + 1);
+    return now.getTime() >= date.getTime();
+  }
+  return now.getTime() > date.getTime();
+};
+
+// Re-render at the next deadline boundary, even when the page stays open.
+export const useDeadlineRefresh = (values: (string | null | undefined)[]) => {
+  const [revision, setRevision] = useState(0);
+  const key = JSON.stringify(values);
+  useEffect(() => {
+    const deadlines: (string | null | undefined)[] = JSON.parse(key);
+    const now = Date.now();
+    const boundaries = deadlines.map(value => {
+      const date = parseDeadlineDate(value);
+      if (!date) return Infinity;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(value!)) date.setDate(date.getDate() + 1);
+      else date.setTime(date.getTime() + 1);
+      return date.getTime();
+    }).filter(time => time > now);
+    if (!boundaries.length) return;
+    const delay = Math.min(Math.min(...boundaries) - now, 2147483647);
+    const timer = window.setTimeout(() => setRevision(previous => previous + 1), delay);
+    return () => window.clearTimeout(timer);
+  }, [key, revision]);
+  return revision;
 };
 
 export const createOpportunityDateTimeIso = (date: string, time: string) => {
