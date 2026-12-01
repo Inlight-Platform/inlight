@@ -561,15 +561,15 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
 
       {/* Application Dialog */}
       <Dialog open={applyDialogOpen} onOpenChange={setApplyDialogOpen}>
-        <DialogContent className="sm:max-w-[500px]">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-[500px]">
+          <DialogHeader className="shrink-0">
             <DialogTitle>Apply for {selectedRole?.role_name}</DialogTitle>
             <DialogDescription>
               Submit your application with a message and optional links to your work.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 pt-4">
+          <div className="min-h-0 overflow-y-auto space-y-4 pt-4">
             {/* Include Profile Section */}
             <Card className="p-4 bg-muted/30">
               <div className="flex items-start gap-3">
@@ -683,7 +683,9 @@ export const OpenRolesDisplay: React.FC<OpenRolesDisplayProps> = ({ projectId, c
                 </div>
               )}
             </div>
+          </div>
 
+          <div className="shrink-0">
             <Button
               className="w-full"
               onClick={() => submitApplication.mutate()}
