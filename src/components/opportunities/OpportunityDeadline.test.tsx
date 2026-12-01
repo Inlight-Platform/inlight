@@ -1,0 +1,42 @@
+import React from 'react';
+import { cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { OpportunityView } from '@/hooks/useOpportunities';
+import OpportunityCard from './OpportunityCard';
+import OpportunityDetailSheet from './OpportunityDetailSheet';
+
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: null }) }));
+vi.mock('@/hooks/useAdmin', () => ({ useAdmin: () => ({ isAdmin: false }) }));
+vi.mock('@/hooks/useOpportunities', () => ({ useOpportunities: () => ({ deleteOpportunity: vi.fn() }) }));
+vi.mock('@/hooks/useSavedItems', () => ({ useSavedItems: () => ({ isSaved: () => false, toggleSave: vi.fn() }) }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: vi.fn() } }));
+vi.mock('./ApplicationDialog', () => ({ default: () => null }));
+vi.mock('./EditOpportunityDialog', () => ({ default: () => null }));
+vi.mock('@/components/auth/VisitorAuthPrompt', () => ({ VisitorAuthPrompt: () => null }));
+
+afterEach(() => cleanup());
+
+const opportunity = (deadline?: string): OpportunityView => ({
+  id: 'job-1', title: 'Synthetic Job', description: 'Description', type: 'job', status: 'open',
+  postedBy: 'owner', location: 'Remote', isRemote: true, experienceLevel: 'any',
+  roles: [], skills: [], requirements: [], tags: [], createdAt: '2026-01-01T12:00:00',
+  isFeatured: false, actionType: 'apply', applicants: [], deadline,
+});
+
+describe.each(['card', 'sheet'])('%s deadline', (kind) => {
+  it.each([
+    { deadline: undefined, expected: null },
+    { deadline: 'invalid', expected: null },
+    { deadline: '2099-02-02T12:00:00', expected: 'Feb 2, 2099 · 12:00 PM' },
+    { deadline: '2000-02-02T12:00:00', expected: 'Deadline passed' },
+  ])('renders deadline $deadline appropriately', ({ deadline, expected }) => {
+    const job = opportunity(deadline);
+    render(<MemoryRouter>{kind === 'card'
+      ? <OpportunityCard opportunity={job} />
+      : <OpportunityDetailSheet opportunity={job} open onOpenChange={vi.fn()} posterProfile={null} hasApplied={false} onApply={vi.fn()} />}
+    </MemoryRouter>);
+    if (expected) expect(screen.getByText(expected)).toBeTruthy();
+    else expect(screen.queryByText(/apply by|deadline|date tbd/i)).toBeNull();
+  });
+});

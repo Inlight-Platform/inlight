@@ -119,6 +119,23 @@ describe('posted application decision wiring', () => {
     expect(state.insert).not.toHaveBeenCalled();
   });
 });
+
+describe('posted job deadlines', () => {
+  it.each([
+    { deadline: null, expected: null },
+    { deadline: 'invalid', expected: null },
+    { deadline: '2099-02-02T12:00:00', expected: 'Apply by Feb 2, 2099' },
+    { deadline: '2000-02-02T12:00:00', expected: 'Deadline passed' },
+  ])('renders deadline $deadline appropriately', async ({ deadline, expected }) => {
+    state.review = true;
+    state.opportunities = [{ id: 'job-1', title: 'Job', postedBy: 'owner', source: 'opportunity', status: 'open', createdAt: '2026-01-01T00:00:00Z', deadline, tags: [], roles: [], description: '' }];
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /applications/i }));
+    const card = await screen.findByRole('button', { name: /job.*applications/i });
+    if (expected) expect(within(card).getByText(expected)).toBeTruthy();
+    else expect(within(card).queryByText(/apply by|deadline/i)).toBeNull();
+  });
+});
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('role applications', () => {

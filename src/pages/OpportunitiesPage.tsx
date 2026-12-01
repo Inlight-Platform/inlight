@@ -1,6 +1,6 @@
 import { JOBS_ENABLED } from '@/lib/featureFlags';
 import React, { useState, useMemo, useEffect } from 'react';
-import { format, addMonths, isPast } from 'date-fns';
+import { format, isPast } from 'date-fns';
 import { Plus, Briefcase, TrendingUp, Clock, Loader2, Users, ExternalLink, FileText, ArrowLeft, ChevronRight } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -180,7 +180,7 @@ const PostedJobApplications: React.FC<{
             const deadlineDate = job.deadline ? new Date(job.deadline) : null;
             const applyBy = deadlineDate && !isNaN(deadlineDate.getTime())
               ? deadlineDate
-              : addMonths(new Date(job.createdAt), 1);
+              : null;
 
             return (
               <button
@@ -212,9 +212,11 @@ const PostedJobApplications: React.FC<{
                   <Badge variant={jobApplications.length > 0 ? 'default' : 'secondary'}>
                     {jobApplications.length} {jobApplications.length === 1 ? 'application' : 'applications'}
                   </Badge>
-                  <span className="text-xs text-muted-foreground">
-                    {isPast(applyBy) ? 'Deadline passed' : `Apply by ${format(applyBy, 'MMM d, yyyy')}`}
-                  </span>
+                  {applyBy && (
+                    <span className="text-xs text-muted-foreground">
+                      {isPast(applyBy) ? 'Deadline passed' : `Apply by ${format(applyBy, 'MMM d, yyyy')}`}
+                    </span>
+                  )}
                 </div>
               </button>
             );
