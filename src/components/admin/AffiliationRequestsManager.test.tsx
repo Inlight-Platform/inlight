@@ -15,7 +15,7 @@ vi.mock('@/integrations/supabase/client', () => ({
     rpc: mocks.rpc,
     from: (table: string) => ({
       select: () => ({
-        order: async () => ({ data: [{
+        order: async () => ({ data: table === 'schools' ? [{ id: 'school-1', name: 'NYU' }] : [{
           id: 'request-1', user_id: 'requester-1', requested_name: 'Studio One',
           description_or_context: null, status: 'pending', admin_notes: null,
           reviewed_by: null, reviewed_at: null, created_at: '2026-01-01T00:00:00Z',
@@ -56,6 +56,10 @@ describe('affiliation review notification', () => {
     const invalidate = renderManager();
     fireEvent.click(await screen.findByRole('button', { name: action === 'approve' ? 'Approve' : 'Deny' }));
     const dialog = screen.getByRole('dialog');
+    if (action === 'approve') {
+      await within(dialog).findByRole('option', { name: 'NYU' });
+      fireEvent.change(within(dialog).getByLabelText(/School/), { target: { value: 'school-1' } });
+    }
     if (notes) fireEvent.change(within(dialog).getByLabelText('Admin notes (optional)'), { target: { value: notes } });
     fireEvent.click(within(dialog).getByRole('button', { name: action === 'approve' ? 'Approve & Add' : 'Deny' }));
     await waitFor(() => expect(mocks.success).toHaveBeenCalledWith(message));
@@ -69,7 +73,7 @@ describe('affiliation review notification', () => {
     expect(mocks.updateDone.mock.invocationCallOrder[0]).toBeLessThan(mocks.rpc.mock.invocationCallOrder[0]);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['affiliation-requests'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['studios'] });
-    if (action === 'approve') expect(mocks.insert).toHaveBeenCalledWith('studios', { name: 'Studio One', badge_tag: 'studioone' });
+    if (action === 'approve') expect(mocks.insert).toHaveBeenCalledWith('studios', { name: 'Studio One', badge_tag: 'studioone', school_id: 'school-1' });
     else expect(mocks.insert).not.toHaveBeenCalled();
   });
 
