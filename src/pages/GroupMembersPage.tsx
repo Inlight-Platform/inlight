@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
+import { useAuth } from '@/hooks/useAuth';
 
 interface GroupMember {
   id: string;
@@ -23,6 +24,7 @@ const GroupMembersPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  const { user, loading: authLoading } = useAuth();
   const badgeTag = searchParams.get('badge') || '';
   const [activeTab, setActiveTab] = useState('all');
   const routeState = location.state as { returnTo?: string } | null;
@@ -35,34 +37,51 @@ const GroupMembersPage: React.FC = () => {
     navigate('/people?section=groups');
   };
   
-  // Fetch studio info
-  const { data: studio, isLoading: studioLoading } = useQuery({
-    queryKey: ['studio-by-badge', badgeTag],
+  const { data: studioId, isLoading: resolvingStudio, isError: resolveError } = useQuery({
+    queryKey: ['department-by-badge', user?.id, badgeTag],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('studios_browse')
-        .select('*')
-        .eq('badge_tag', badgeTag)
-        .single();
+      const { data, error } = await supabase.rpc('resolve_department_badge', { p_badge: badgeTag });
       if (error) throw error;
       return data;
     },
-    enabled: !!badgeTag,
+    enabled: !!user && !!badgeTag,
+  });
+
+  const { data: studio, isLoading: loadingStudio, isError: studioError } = useQuery({
+    queryKey: ['studio-by-id', user?.id, studioId],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('studios_browse').select('*').eq('id', studioId!).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    enabled: !!user && !!studioId,
   });
   
-  // Fetch members with this badge (badges are stored without # prefix)
-  const { data: members = [], isLoading: membersLoading } = useQuery<GroupMember[]>({
-    queryKey: ['group-members', badgeTag],
+  const { data: members = [], isLoading: loadingMembers, isError: membersError } = useQuery<GroupMember[]>({
+    queryKey: ['department-members', user?.id, studioId],
     queryFn: async (): Promise<GroupMember[]> => {
-      const { data, error } = await supabase
-        .from('profiles_public')
-        .select('id, user_id, display_name, avatar_url, role, badges, graduation_status, graduation_year')
-        .contains('badges', [badgeTag.toLowerCase()]);
-      if (error) throw error;
-      return (data || []) as unknown as GroupMember[];
+      const ids: string[] = [];
+      const pageSize = 1000;
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await supabase.rpc('get_department_member_ids', { p_studio_id: studioId! }).range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        ids.push(...(data ?? []).map((row) => row.user_id));
+        if (!data || data.length < pageSize) break;
+      }
+      const profiles: GroupMember[] = [];
+      for (let offset = 0; offset < ids.length; offset += 200) {
+        const { data, error } = await supabase.from('profiles_public')
+          .select('id, user_id, display_name, avatar_url, role, badges, graduation_status, graduation_year')
+          .in('user_id', ids.slice(offset, offset + 200));
+        if (error) throw error;
+        profiles.push(...(data || []) as GroupMember[]);
+      }
+      return profiles;
     },
-    enabled: !!badgeTag,
+    enabled: !!user && !!studioId,
   });
+  const studioLoading = authLoading || (!!user && resolvingStudio) || (!!studioId && loadingStudio);
+  const membersLoading = studioLoading || (!!studioId && loadingMembers);
 
   // Filter members by graduation status
   const studentMembers = useMemo(() => 
@@ -131,6 +150,18 @@ const GroupMembersPage: React.FC = () => {
         <p className="text-muted-foreground">No group specified</p>
       </div>
     );
+  }
+
+  if (!authLoading && !user) {
+    return <div className="flex items-center justify-center h-64"><p className="text-muted-foreground">Sign in to view this department.</p></div>;
+  }
+
+  if (resolveError || studioError || membersError) {
+    return <div className="flex items-center justify-center h-64" role="alert"><p className="text-muted-foreground">Unable to load this department. Please try again.</p></div>;
+  }
+
+  if (!studioLoading && !studioId) {
+    return <div className="flex flex-col items-center justify-center gap-3 h-64"><p className="text-muted-foreground">No department found for this affiliation.</p><button onClick={handleBack} className="text-sm underline">Back to affiliations</button></div>;
   }
 
   return (

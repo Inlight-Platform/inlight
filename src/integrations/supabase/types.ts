@@ -3492,6 +3492,14 @@ export type Database = {
       }
     }
     Functions: {
+      resolve_department_badge: {
+        Args: { p_badge: string }
+        Returns: string | null
+      }
+      get_department_member_ids: {
+        Args: { p_studio_id: string }
+        Returns: { user_id: string }[]
+      }
       submit_jobs_role_application: {
         Args: { p_role_id: string; p_message: string; p_reel_url: string | null; p_resume_url: string | null; p_include_profile: boolean }
         Returns: string

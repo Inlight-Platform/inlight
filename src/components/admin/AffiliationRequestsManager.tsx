@@ -44,7 +44,17 @@ const AffiliationRequestsManager: React.FC = () => {
   const [reviewingRequest, setReviewingRequest] = useState<AffiliationRequest | null>(null);
   const [adminNotes, setAdminNotes] = useState('');
   const [badgeTag, setBadgeTag] = useState('');
+  const [schoolId, setSchoolId] = useState('');
   const [reviewAction, setReviewAction] = useState<'approve' | 'deny' | null>(null);
+
+  const { data: schools = [] } = useQuery({
+    queryKey: ['affiliation-schools'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('schools').select('id, name').order('name');
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
 
   const { data: requests = [], isLoading } = useQuery({
     queryKey: ['affiliation-requests'],
@@ -76,6 +86,7 @@ const AffiliationRequestsManager: React.FC = () => {
       tag,
       name,
       userId,
+      school,
     }: {
       id: string;
       action: 'approve' | 'deny';
@@ -83,16 +94,18 @@ const AffiliationRequestsManager: React.FC = () => {
       tag: string;
       name: string;
       userId: string;
+      school: string;
     }) => {
       if (action === 'approve') {
+        if (!school) throw new Error('Select a school to approve this affiliation');
         if (!tag.trim()) throw new Error('Badge tag is required to approve');
         const normalizedTag = tag.trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 25);
         if (!normalizedTag) throw new Error('Invalid badge tag');
 
         const { error: studioError } = await supabase
           .from('studios')
-          .insert({ name, badge_tag: normalizedTag });
-        if (studioError && !studioError.message.includes('duplicate')) throw studioError;
+          .insert({ name, badge_tag: normalizedTag, school_id: school });
+        if (studioError) throw studioError;
       }
 
       const { error } = await supabase
@@ -116,10 +129,12 @@ const AffiliationRequestsManager: React.FC = () => {
     onSuccess: (_, { action }) => {
       queryClient.invalidateQueries({ queryKey: ['affiliation-requests'] });
       queryClient.invalidateQueries({ queryKey: ['studios'] });
+      queryClient.invalidateQueries({ queryKey: ['department-picker-catalog'] });
       toast.success(action === 'approve' ? 'Affiliation approved and added' : 'Request denied');
       setReviewingRequest(null);
       setAdminNotes('');
       setBadgeTag('');
+      setSchoolId('');
       setReviewAction(null);
     },
     onError: (err: Error) => {
@@ -131,6 +146,7 @@ const AffiliationRequestsManager: React.FC = () => {
     setReviewingRequest(request);
     setReviewAction(action);
     setAdminNotes('');
+    setSchoolId('');
     setBadgeTag(
       request.requested_name
         .toLowerCase()
@@ -197,6 +213,7 @@ const AffiliationRequestsManager: React.FC = () => {
             setReviewingRequest(null);
             setAdminNotes('');
             setBadgeTag('');
+            setSchoolId('');
             setReviewAction(null);
           }
         }}
@@ -217,6 +234,15 @@ const AffiliationRequestsManager: React.FC = () => {
                 <div>
                   <p className="text-sm text-muted-foreground">Context</p>
                   <p className="text-sm">{reviewingRequest.description_or_context}</p>
+                </div>
+              )}
+              {reviewAction === 'approve' && (
+                <div className="space-y-1">
+                  <Label htmlFor="affiliation-school">School <span className="text-destructive">*</span></Label>
+                  <select id="affiliation-school" value={schoolId} onChange={(event) => setSchoolId(event.target.value)} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
+                    <option value="">Select a school</option>
+                    {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
+                  </select>
                 </div>
               )}
               {reviewAction === 'approve' && (
@@ -264,6 +290,7 @@ const AffiliationRequestsManager: React.FC = () => {
                   tag: badgeTag,
                   name: reviewingRequest.requested_name,
                   userId: reviewingRequest.user_id,
+                  school: schoolId,
                 });
               }}
             >

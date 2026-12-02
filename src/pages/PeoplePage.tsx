@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useStore } from '../store/useStore';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Search, Compass, Users, GraduationCap, Clock, Building2, ChevronDown, Inbox, UserRound, UserPlus } from 'lucide-react';
@@ -17,6 +17,7 @@ import { useCompanyFollows } from '@/hooks/useCompanyFollows';
 import { useAuth } from '@/hooks/useAuth';
 import { InviteFriendDialog } from '@/components/invitations/InviteFriendDialog';
 import { VisitorAuthOverlay } from '@/components/auth/VisitorAuthPrompt';
+import { useDepartmentCatalog } from '@/components/profile/DepartmentPicker';
 
 interface Department {
   id: string;
@@ -145,6 +146,16 @@ const GroupsSection: React.FC<{
 }) => {
   const [directoryTab, setDirectoryTab] = useState('departments');
   const [selectedSchool, setSelectedSchool] = useState<string | null>(null);
+  const catalog = useDepartmentCatalog();
+  const selectedSchoolId = catalog.data?.schools.find((school) => school.name === selectedSchool)?.id;
+  const selectedDepartments = selectedSchool && selectedSchoolId
+    ? SCHOOL_DEPARTMENTS[selectedSchool].map((name) => ({
+        name,
+        matches: catalog.data?.departments.filter((department) => department.schoolId === selectedSchoolId && department.name === name) ?? [],
+      }))
+    : [];
+  const missingDepartments = !!selectedSchool && !!catalog.data &&
+    (!selectedSchoolId || selectedDepartments.some((department) => department.matches.length !== 1));
 
   return (
     <section className="mb-8">
@@ -199,9 +210,15 @@ const GroupsSection: React.FC<{
                     Back to affiliations
                   </Button>
                   <h3 className="font-semibold">{selectedSchool}</h3>
-                  <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-                    {SCHOOL_DEPARTMENTS[selectedSchool].map((department) => (
+                  {catalog.isLoading ? <p className="text-sm text-muted-foreground">Loading departments…</p> : catalog.isError || missingDepartments ? (
+                    <div role="alert" className="space-y-2">
+                      <p className="text-sm text-muted-foreground">Departments could not be loaded.</p>
+                      <Button type="button" variant="outline" size="sm" onClick={() => void catalog.refetch()}>Retry</Button>
+                    </div>
+                  ) : <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+                    {selectedDepartments.map(({ name: department, matches }) => (
                       <li key={department}>
+                        <Link to={`/group?badge=${encodeURIComponent(matches[0].tag)}`} state={{ returnTo: '/people?section=groups' }} className="block h-full">
                         <Card
                           className="h-full lg:aspect-square lg:h-auto"
                           onPointerEnter={(event) => {
@@ -223,9 +240,10 @@ const GroupsSection: React.FC<{
                             </h3>
                           </CardContent>
                         </Card>
+                        </Link>
                       </li>
                     ))}
-                  </ul>
+                  </ul>}
                 </div>
               ) : (
                 <>
