@@ -18,19 +18,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
+import { DepartmentPicker } from "@/components/profile/DepartmentPicker";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import {
@@ -286,9 +274,8 @@ const ProfilePage: React.FC = () => {
   const getMaterials = useStore((s) => s.getMaterials);
   const updateMaterialVisibility = useStore((s) => s.updateMaterialVisibility);
 
-  const [newBadge, setNewBadge] = useState("");
-  const [affiliationPopoverOpen, setAffiliationPopoverOpen] = useState(false);
-  const [affiliationSearch, setAffiliationSearch] = useState("");
+  const [savingDepartments, setSavingDepartments] = useState(false);
+  const savingDepartmentsRef = useRef(false);
   const [affiliationRequestOpen, setAffiliationRequestOpen] = useState(false);
   const [affiliationRequestName, setAffiliationRequestName] = useState("");
   const [affiliationRequestContext, setAffiliationRequestContext] = useState("");
@@ -914,7 +901,8 @@ const ProfilePage: React.FC = () => {
       toast.success("Profile updated!");
       return true;
     } catch (error) {
-      toast.error(errorMessage(error, "Failed to update profile"));
+      const message = errorMessage(error, "Failed to update profile");
+      toast.error(message.includes("Unmapped profile badge") ? "Your profile has an unrecognized badge. Your changes were not saved; please contact support." : message);
       return false;
     }
   };
@@ -1053,48 +1041,6 @@ const ProfilePage: React.FC = () => {
     }
   };
 
-  // Studio badge options for the dropdown
-  const { data: studiosData } = useQuery({
-    queryKey: ["studios"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("studios_browse")
-        .select("name, badge_tag")
-        .not("badge_tag", "is", null)
-        .order("name");
-      if (error) throw error;
-      return data ?? [];
-    },
-    staleTime: 5 * 60 * 1000,
-  });
-
-  const FALLBACK_BADGE_OPTIONS = [
-    { tag: "etw", label: "Experimental Theatre Wing" },
-    { tag: "nsb", label: "New Studio on Broadway" },
-    { tag: "atlantic", label: "Atlantic" },
-    { tag: "classical", label: "Classical" },
-    { tag: "stonestreet", label: "Stonestreet" },
-    { tag: "gradacting", label: "Graduate Acting" },
-    { tag: "playwrights", label: "Playwrights" },
-    { tag: "adler", label: "Stella Adler" },
-    { tag: "meisner", label: "Meisner" },
-    { tag: "innovation", label: "The Innovation Studio" },
-    { tag: "strasberg", label: "Strasberg" },
-    { tag: "UGFTV", label: "Film and TV" },
-    { tag: "p&d", label: "Production and Design" },
-    { tag: "cinemastudies", label: "Cinema Studies" },
-    { tag: "recordedmusic", label: "Clive Davis Institute" },
-    { tag: "photography", label: "Photography" },
-    { tag: "collabarts", label: "Collaborative Arts" },
-    { tag: "dance", label: "Dance" },
-  ];
-
-  const dbBadgeOptions = (studiosData ?? [])
-    .filter((s) => s.badge_tag)
-    .map((s) => ({ tag: s.badge_tag as string, label: s.name }));
-
-  const studioBadgeOptions = dbBadgeOptions.length > 0 ? dbBadgeOptions : FALLBACK_BADGE_OPTIONS;
-
   const submitAffiliationRequest = useMutation({
     mutationFn: async ({ name, context }: { name: string; context: string }) => {
       if (!authUser?.id) throw new Error("Not authenticated");
@@ -1131,30 +1077,20 @@ const ProfilePage: React.FC = () => {
     },
   });
 
-  const handleAddBadgeToDb = async (badgeTag?: string) => {
-    const tagToAdd = badgeTag || newBadge.trim();
-    if (!tagToAdd || !authUser?.id) return;
-    const normalized = tagToAdd
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, "")
-      .slice(0, 25);
-    if (!normalized) return;
-
-    const currentBadges = displayBadges || [];
-    if (currentBadges.includes(normalized)) {
-      toast.error("Badge already exists");
-      return;
+  const saveDepartmentBadges = async (badges: string[]) => {
+    if (savingDepartmentsRef.current) return;
+    savingDepartmentsRef.current = true;
+    setSavingDepartments(true);
+    try {
+      await saveProfileField("badges", badges);
+    } finally {
+      savingDepartmentsRef.current = false;
+      setSavingDepartments(false);
     }
-
-    await saveProfileField("badges", [...currentBadges, normalized]);
-    setNewBadge("");
   };
 
   const handleRemoveBadge = async (badgeToRemove: string) => {
-    if (!authUser?.id) return;
-    const currentBadges = displayBadges || [];
-    const updatedBadges = currentBadges.filter((b) => b !== badgeToRemove);
-    await saveProfileField("badges", updatedBadges);
+    await saveDepartmentBadges(displayBadges.filter((badge) => badge !== badgeToRemove));
   };
 
   // Gear handlers removed - now managed in settings
@@ -1651,6 +1587,7 @@ const ProfilePage: React.FC = () => {
                       {isOwnProfile && (
                         <button
                           onClick={() => handleRemoveBadge(badge)}
+                          disabled={savingDepartments}
                           className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
                           aria-label={`Remove ${badge} badge`}
                         >
@@ -1660,62 +1597,12 @@ const ProfilePage: React.FC = () => {
                     </div>
                   ))}
                   {isOwnProfile && (
-                    <Popover open={affiliationPopoverOpen} onOpenChange={(open) => { setAffiliationPopoverOpen(open); if (!open) setAffiliationSearch(""); }}>
-                      <PopoverTrigger asChild>
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-xs font-semibold text-foreground transition-colors hover:bg-secondary/80 cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-                        >
-                          <Plus className="w-3 h-3" />
-                          Affiliation
-                        </button>
-                      </PopoverTrigger>
-                      <PopoverContent align="start" className="w-64 p-0 bg-popover border border-border z-50">
-                        <Command shouldFilter={false}>
-                          <CommandInput
-                            placeholder="Search affiliations..."
-                            value={affiliationSearch}
-                            onValueChange={setAffiliationSearch}
-                          />
-                          <CommandList className="max-h-52">
-                            {(() => {
-                              const filtered = studioBadgeOptions.filter(
-                                (option) =>
-                                  !displayBadges?.includes(option.tag.toLowerCase()) &&
-                                  (affiliationSearch === "" ||
-                                    option.label.toLowerCase().includes(affiliationSearch.toLowerCase()) ||
-                                    option.tag.toLowerCase().includes(affiliationSearch.toLowerCase()))
-                              );
-                              if (filtered.length === 0) {
-                                return <CommandEmpty className="text-muted-foreground py-3 text-center text-sm">No affiliations found.</CommandEmpty>;
-                              }
-                              return (
-                                <CommandGroup>
-                                  {filtered.map((option) => (
-                                    <CommandItem
-                                      key={option.tag}
-                                      onSelect={() => { handleAddBadgeToDb(option.tag); setAffiliationPopoverOpen(false); setAffiliationSearch(""); }}
-                                      className="cursor-pointer"
-                                    >
-                                      <span className="text-primary font-medium mr-2">{option.tag}</span>
-                                      <span className="text-muted-foreground text-sm truncate">{option.label}</span>
-                                    </CommandItem>
-                                  ))}
-                                </CommandGroup>
-                              );
-                            })()}
-                          </CommandList>
-                        </Command>
-                        <div className="border-t px-3 py-2">
-                          <button
-                            className="w-full text-left text-xs text-muted-foreground hover:text-foreground transition-colors"
-                            onClick={() => { setAffiliationPopoverOpen(false); setAffiliationSearch(""); setAffiliationRequestOpen(true); }}
-                          >
-                            Is your affiliation not listed? Request to add it.
-                          </button>
-                        </div>
-                      </PopoverContent>
-                    </Popover>
+                    <DepartmentPicker
+                      badges={displayBadges}
+                      onChange={(badges) => void saveDepartmentBadges(badges)}
+                      disabled={savingDepartments}
+                      onRequest={() => setAffiliationRequestOpen(true)}
+                    />
                   )}
                 </div>
 

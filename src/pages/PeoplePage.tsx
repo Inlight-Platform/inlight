@@ -18,14 +18,6 @@ import { useAuth } from '@/hooks/useAuth';
 import { InviteFriendDialog } from '@/components/invitations/InviteFriendDialog';
 import { VisitorAuthOverlay } from '@/components/auth/VisitorAuthPrompt';
 
-interface Studio {
-  id: string;
-  name: string;
-  description: string;
-  icon: string;
-  badge_tag: string | null;
-}
-
 interface Department {
   id: string;
   slug: string;
@@ -33,27 +25,126 @@ interface Department {
   description: string | null;
 }
 
-const PREVIEW_COUNT = 6;
+const SCHOOLS = ['NYU', 'Pratt Institute', 'The New School'];
+
+const SCHOOL_DEPARTMENTS: Record<string, string[]> = {
+  NYU: [
+    'Atlantic Theater Company', 'CCM', 'Cinema Studies', 'Classical Studio',
+    'Clive Davis Institute', 'Collaborative Arts', 'Dance', 'Experimental Theatre Wing',
+    'Film and TV', 'Game Design', 'Graduate Acting', 'Interactive Media Arts', 'Meisner',
+    'Music', 'New Studio on Broadway', 'NYU Tandon IDM', 'Photography', 'Playwrights Horizons',
+    'Production and Design', 'Stella Adler', 'Stonestreet Studios', 'Strasberg', 'The Innovation Studio',
+  ],
+  'Pratt Institute': [
+    'Film and Video', 'Digital Arts: 2D Animation', 'Digital Arts: 3D Animation & Motion Arts',
+    'Digital Arts: Interactive Arts', 'Communications Design: Graphic Design',
+    'Communications Design: Illustration', 'Industrial Design', 'Interior Design', 'Photography',
+    'Fine Arts: Painting and Drawing', 'Fine Arts: Printmaking',
+    'Fine Arts: Sculpture and Integrated Practices', 'Fashion Design', 'Creative Writing',
+    'History of Art and Design',
+  ],
+  'The New School': [
+    'College of Performing Arts (CoPA): School of Drama (BFA Dramatic Arts & MFA Acting / Directing / Playwriting)',
+    'Mannes School of Music (Classical & Contemporary Composition / Performance)',
+    'School of Jazz and Contemporary Music',
+    'Parsons: School of Art, Media, and Technology (AMT) - Design and Technology (BFA / MFA)',
+    'Parsons: AMT - Communication Design (BFA)', 'Parsons: AMT - Photography (BFA / MFA)',
+    'Parsons: AMT - Fine Arts (BFA / MFA)', 'Parsons: AMT - Illustration (BFA)',
+    'Parsons: School of Design Strategies (SDS) - Strategic Design and Management',
+    'Parsons: School of Constructed Environments (SCE) - Interior Design & Lighting Design',
+    'Parsons: School of Fashion - Fashion Design', 'Eugene Lang: Department of Theater',
+    'Eugene Lang: Department of Culture and Media (Screenwriting, Film & Media Studies)',
+    'Eugene Lang: Department of Contemporary Dance', 'Eugene Lang: Department of Contemporary Music',
+    'Eugene Lang: Department of The Arts (Visual Arts)',
+    'School of Media Studies (Bachelors, MA Media Studies & MS Media Management)',
+    'Creative Writing Program (MFA & Riggio Honors Program)',
+  ],
+};
+
+const DEPARTMENT_ICONS: Record<string, string> = {
+  'Atlantic Theater Company': '🌊',
+  'Cinema Studies': '🎬',
+  'Classical Studio': '📜',
+  'Clive Davis Institute': '🎤',
+  'Collaborative Arts': '🤝',
+  'Dance': '💃',
+  'Experimental Theatre Wing': '🎭',
+  'Film and TV': '📺',
+  'Game Design': '🕹️',
+  'Graduate Acting': '🎓',
+  'Interactive Media Arts': '⚡',
+  'Meisner': '🎯',
+  'New Studio on Broadway': '🎵',
+  'Photography': '📷',
+  'Playwrights Horizons': '✍️',
+  'Production and Design': '🎨',
+  'Stella Adler': '⭐',
+  'Stonestreet Studios': '🎥',
+  'Strasberg': '☕',
+  'The Innovation Studio': '💡',
+  'Film and Video': '🎬',
+  'Digital Arts: 2D Animation': '✏️',
+  'Digital Arts: 3D Animation & Motion Arts': '🎞️',
+  'Digital Arts: Interactive Arts': '🕹️',
+  'Communications Design: Graphic Design': '🎨',
+  'Communications Design: Illustration': '🖌️',
+  'Industrial Design': '🛠️',
+  'Interior Design': '🛋️',
+  'Fine Arts: Painting and Drawing': '🖼️',
+  'Fine Arts: Printmaking': '🖨️',
+  'Fine Arts: Sculpture and Integrated Practices': '🗿',
+  'Fashion Design': '👗',
+  'Creative Writing': '✍️',
+  'History of Art and Design': '🏛️',
+  'College of Performing Arts (CoPA): School of Drama (BFA Dramatic Arts & MFA Acting / Directing / Playwriting)': '🎭',
+  'Mannes School of Music (Classical & Contemporary Composition / Performance)': '🎼',
+  'School of Jazz and Contemporary Music': '🎷',
+  'Parsons: School of Art, Media, and Technology (AMT) - Design and Technology (BFA / MFA)': '💻',
+  'Parsons: AMT - Communication Design (BFA)': '🎨',
+  'Parsons: AMT - Photography (BFA / MFA)': '📷',
+  'Parsons: AMT - Fine Arts (BFA / MFA)': '🖼️',
+  'Parsons: AMT - Illustration (BFA)': '🖌️',
+  'Parsons: School of Design Strategies (SDS) - Strategic Design and Management': '📐',
+  'Parsons: School of Constructed Environments (SCE) - Interior Design & Lighting Design': '💡',
+  'Parsons: School of Fashion - Fashion Design': '👗',
+  'Eugene Lang: Department of Theater': '🎭',
+  'Eugene Lang: Department of Culture and Media (Screenwriting, Film & Media Studies)': '🎬',
+  'Eugene Lang: Department of Contemporary Dance': '💃',
+  'Eugene Lang: Department of Contemporary Music': '🎵',
+  'Eugene Lang: Department of The Arts (Visual Arts)': '🎨',
+  'School of Media Studies (Bachelors, MA Media Studies & MS Media Management)': '📺',
+  'Creative Writing Program (MFA & Riggio Honors Program)': '✍️',
+};
+
+const startDepartmentNameScroll = (card: HTMLElement) => {
+  const name = card.querySelector<HTMLElement>('[data-department-name]');
+  const container = name?.parentElement;
+  if (!name || !container) return;
+
+  const overflow = name.scrollWidth - container.clientWidth;
+  if (overflow <= 0 || name.getAnimations().length > 0) return;
+
+  name.animate(
+    [{ transform: 'translateX(0)' }, { transform: `translateX(-${overflow}px)` }],
+    { duration: (overflow / 30) * 1000, iterations: Infinity, direction: 'alternate', easing: 'linear' },
+  );
+};
+
+const stopDepartmentNameScroll = (card: HTMLElement) => {
+  card.querySelector<HTMLElement>('[data-department-name]')?.getAnimations().forEach((animation) => animation.cancel());
+};
 
 const GroupsSection: React.FC<{
-  studios: Studio[];
-  studiosLoading: boolean;
   departments: Department[];
   departmentsLoading: boolean;
-  onStudioClick: (tag: string | null) => void;
   onDepartmentClick: (slug: string) => void;
 }> = ({
-  studios,
-  studiosLoading,
   departments,
   departmentsLoading,
-  onStudioClick,
   onDepartmentClick,
 }) => {
-  const [expanded, setExpanded] = useState(true);
   const [directoryTab, setDirectoryTab] = useState('departments');
-  const hasMore = studios.length > PREVIEW_COUNT;
-  const visibleStudios = expanded ? studios : studios.slice(0, PREVIEW_COUNT);
+  const [selectedSchool, setSelectedSchool] = useState<string | null>(null);
 
   return (
     <section className="mb-8">
@@ -102,43 +193,70 @@ const GroupsSection: React.FC<{
             </TabsContent>
 
             <TabsContent value="affiliations" className="mt-0 space-y-4">
-              <div>
-                <p className="text-sm font-medium">Affiliations</p>
-                <p className="text-sm text-muted-foreground">Spaces you're part of through your profile tags.</p>
-              </div>
-              {studiosLoading ? (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-                  {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-md" />)}
+              {selectedSchool ? (
+                <div className="space-y-3">
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedSchool(null)}>
+                    Back to affiliations
+                  </Button>
+                  <h3 className="font-semibold">{selectedSchool}</h3>
+                  <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+                    {SCHOOL_DEPARTMENTS[selectedSchool].map((department) => (
+                      <li key={department}>
+                        <Card
+                          className="h-full lg:aspect-square lg:h-auto"
+                          onPointerEnter={(event) => {
+                            if (event.pointerType !== 'touch') startDepartmentNameScroll(event.currentTarget);
+                          }}
+                          onPointerLeave={(event) => stopDepartmentNameScroll(event.currentTarget)}
+                          onPointerDown={(event) => {
+                            if (event.pointerType === 'touch') startDepartmentNameScroll(event.currentTarget);
+                          }}
+                          onPointerUp={(event) => stopDepartmentNameScroll(event.currentTarget)}
+                          onPointerCancel={(event) => stopDepartmentNameScroll(event.currentTarget)}
+                        >
+                          <CardContent className="flex h-full flex-col items-center justify-center p-4 text-center">
+                            {DEPARTMENT_ICONS[department] && (
+                              <span className="mb-2 block shrink-0 text-3xl" aria-hidden="true">{DEPARTMENT_ICONS[department]}</span>
+                            )}
+                            <h3 className="w-full overflow-hidden text-ellipsis whitespace-nowrap text-xs font-semibold">
+                              <span className="inline-block" data-department-name>{department}</span>
+                            </h3>
+                          </CardContent>
+                        </Card>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-              ) : studios.length > 0 ? (
+              ) : (
                 <>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-                    {visibleStudios.map((studio) => (
+                  <p className="text-sm font-medium">Affiliations</p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {SCHOOLS.map((school) => (
                       <Card
-                        key={studio.id}
-                        className="group cursor-pointer transition-colors hover:bg-accent/50"
-                        onClick={() => onStudioClick(studio.badge_tag)}
+                        key={school}
+                        className="cursor-pointer transition-colors hover:bg-accent/50"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedSchool(school)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            setSelectedSchool(school);
+                          }
+                        }}
                       >
-                        <CardContent className="p-4 text-center">
-                          <span className="mb-2 block text-3xl transition-transform group-hover:scale-110">{studio.icon}</span>
-                          <h3 className="mb-0.5 line-clamp-2 text-xs font-semibold">{studio.name}</h3>
-                          <p className="line-clamp-1 text-[10px] text-muted-foreground">{studio.description}</p>
+                        <CardContent className="p-4">
+                          <div className="flex items-start gap-3">
+                            <GraduationCap className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+                            <div className="min-w-0">
+                              <h3 className="font-semibold">{school}</h3>
+                            </div>
+                          </div>
                         </CardContent>
                       </Card>
                     ))}
                   </div>
-                  {hasMore && (
-                    <button
-                      onClick={() => setExpanded(!expanded)}
-                      className="mx-auto mt-3 flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      <span>{expanded ? 'Less' : 'More'}</span>
-                      <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
-                    </button>
-                  )}
                 </>
-              ) : (
-                <p className="text-sm text-muted-foreground">No affiliations available yet.</p>
               )}
             </TabsContent>
       </Tabs>
@@ -281,19 +399,6 @@ const PeoplePage: React.FC = () => {
     },
   });
 
-  // Fetch studios for the "Groups" section
-  const { data: studios = [], isLoading: studiosLoading } = useQuery({
-    queryKey: ['studios'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('studios_browse')
-        .select('*')
-        .order('name');
-      if (error) throw error;
-      return data as Studio[];
-    },
-  });
-
   const { data: departments = [], isLoading: departmentsLoading } = useQuery({
     queryKey: ['listed-departments'],
     queryFn: async () => {
@@ -402,12 +507,6 @@ const PeoplePage: React.FC = () => {
 
   const handleCancelRequest = (requestId: string) => {
     cancelRequest.mutate(requestId);
-  };
-
-  const handleStudioClick = (badgeTag: string | null) => {
-    if (badgeTag) {
-      navigate(`/group?badge=${badgeTag}`, { state: { returnTo } });
-    }
   };
 
   const handleDepartmentClick = (slug: string) => {
@@ -679,11 +778,8 @@ const PeoplePage: React.FC = () => {
           {openSections.groups && (
             <div className="p-4 border-t border-border">
               <GroupsSection
-                studios={studios}
-                studiosLoading={studiosLoading}
                 departments={departments}
                 departmentsLoading={departmentsLoading}
-                onStudioClick={handleStudioClick}
                 onDepartmentClick={handleDepartmentClick}
               />
             </div>

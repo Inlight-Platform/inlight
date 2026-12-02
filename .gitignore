@@ -32,3 +32,5 @@ dist-ssr
 backups/
 supabase/.branches/
 supabase/.temp/
+affiliations-public-schema.dump
+affiliations-two-tables.dump
