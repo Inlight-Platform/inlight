@@ -2832,9 +2832,28 @@ export type Database = {
           },
         ]
       }
+      schools: {
+        Row: { id: string; school_key: string; name: string }
+        Insert: { id?: string; school_key: string; name: string }
+        Update: { id?: string; school_key?: string; name?: string }
+        Relationships: []
+      }
+      department_badge_aliases: {
+        Row: { badge_key: string; studio_id: string }
+        Insert: { badge_key: string; studio_id: string }
+        Update: { badge_key?: string; studio_id?: string }
+        Relationships: []
+      }
+      profile_departments: {
+        Row: { user_id: string; studio_id: string }
+        Insert: { user_id: string; studio_id: string }
+        Update: { user_id?: string; studio_id?: string }
+        Relationships: []
+      }
       studios: {
         Row: {
           badge_tag: string | null
+          school_id: string
           created_at: string
           description: string | null
           icon: string | null
@@ -2843,6 +2862,7 @@ export type Database = {
         }
         Insert: {
           badge_tag?: string | null
+          school_id: string
           created_at?: string
           description?: string | null
           icon?: string | null
@@ -2851,6 +2871,7 @@ export type Database = {
         }
         Update: {
           badge_tag?: string | null
+          school_id?: string
           created_at?: string
           description?: string | null
           icon?: string | null
@@ -3293,6 +3314,7 @@ export type Database = {
       studios_browse: {
         Row: {
           badge_tag: string | null
+          school_id: string | null
           created_at: string
           description: string | null
           icon: string | null

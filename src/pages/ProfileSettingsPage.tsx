@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { errorMessage } from '@/lib/errorMessage';
+import { DepartmentPicker, badgeMatchesDepartment, useDepartmentCatalog } from '@/components/profile/DepartmentPicker';
 import { SUPABASE_URL } from '@/integrations/supabase/config';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -91,27 +92,6 @@ const getEventPrivacyDebugContext = (userId?: string) => ({
   supabaseEnv: import.meta.env.VITE_SUPABASE_ENV,
   allowRemoteSandbox: import.meta.env.VITE_SUPABASE_ALLOW_REMOTE_SANDBOX,
 });
-
-const AFFILIATION_OPTIONS = [
-  { tag: "etw", label: "Experimental Theatre Wing" },
-  { tag: "nsb", label: "New Studio on Broadway" },
-  { tag: "atlantic", label: "Atlantic" },
-  { tag: "classical", label: "Classical" },
-  { tag: "stonestreet", label: "Stonestreet" },
-  { tag: "gradacting", label: "Graduate Acting" },
-  { tag: "playwrights", label: "Playwrights" },
-  { tag: "adler", label: "Stella Adler" },
-  { tag: "meisner", label: "Meisner" },
-  { tag: "innovation", label: "The Innovation Studio" },
-  { tag: "strasberg", label: "Strasberg" },
-  { tag: "UGFTV", label: "Film and TV" },
-  { tag: "p&d", label: "Production and Design" },
-  { tag: "cinemastudies", label: "Cinema Studies" },
-  { tag: "recordedmusic", label: "Clive Davis Institute" },
-  { tag: "photography", label: "Photography" },
-  { tag: "collabarts", label: "Collaborative Arts" },
-  { tag: "dance", label: "Dance" },
-];
 
 interface MediaItem {
   id: string;
@@ -261,6 +241,7 @@ const ProfileSettingsPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
+  const departmentCatalog = useDepartmentCatalog();
   const { startTour } = useTour();
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
@@ -443,7 +424,8 @@ const ProfileSettingsPage: React.FC = () => {
       toast.success('Profile updated successfully!');
     },
     onError: (error: Error) => {
-      toast.error(error.message || 'Failed to update profile');
+      const message = errorMessage(error, 'Failed to update profile');
+      toast.error(message.includes('Unmapped profile badge') ? 'Your profile has an unrecognized badge. Your changes were not saved; please contact support.' : message);
     },
   });
 
@@ -791,19 +773,19 @@ const ProfileSettingsPage: React.FC = () => {
               </div>
 
               <div className="space-y-2">
-                <Label>Affiliation</Label>
+                <Label className="block">Affiliation</Label>
                 {profileBadges.length > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {profileBadges.map((tag) => {
-                      const option = AFFILIATION_OPTIONS.find((o) => o.tag === tag);
+                      const option = departmentCatalog.data?.departments.find((department) => badgeMatchesDepartment(tag, department));
                       return (
                         <div key={tag} className="flex items-center gap-1 px-2 py-1 bg-secondary rounded-md">
-                          <span className="text-sm">{option?.label || tag}</span>
+                          <span className="text-sm">{option?.name || tag}</span>
                           <button
                             type="button"
-                            onClick={() => setProfileBadges((prev) => prev.filter((b) => b !== tag))}
+                            onClick={() => setProfileBadges((prev) => prev.filter((badge) => option ? !badgeMatchesDepartment(badge, option) : badge !== tag))}
                             className="text-muted-foreground hover:text-destructive"
-                            aria-label={`Remove ${option?.label || tag}`}
+                            aria-label={`Remove ${option?.name || tag}`}
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -812,28 +794,11 @@ const ProfileSettingsPage: React.FC = () => {
                     })}
                   </div>
                 )}
-                <Select
-                  onValueChange={(val) => {
-                    if (!profileBadges.includes(val)) {
-                      setProfileBadges((prev) => [...prev, val]);
-                    }
-                  }}
-                  value=""
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Add affiliation…" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {AFFILIATION_OPTIONS.filter((o) => !profileBadges.includes(o.tag)).map((o) => (
-                      <SelectItem key={o.tag} value={o.tag}>
-                        {o.label}
-                      </SelectItem>
-                    ))}
-                    {AFFILIATION_OPTIONS.every((o) => profileBadges.includes(o.tag)) && (
-                      <SelectItem value="__none__" disabled>All affiliations added</SelectItem>
-                    )}
-                  </SelectContent>
-                </Select>
+                <DepartmentPicker
+                  badges={profileBadges}
+                  onChange={setProfileBadges}
+                  disabled={updateProfile.isPending}
+                />
               </div>
 
               <div className="space-y-2">
