@@ -26,42 +26,6 @@ interface Department {
   description: string | null;
 }
 
-const SCHOOLS = ['NYU', 'Pratt Institute', 'The New School'];
-
-const SCHOOL_DEPARTMENTS: Record<string, string[]> = {
-  NYU: [
-    'Atlantic Theater Company', 'CCM', 'Cinema Studies', 'Classical Studio',
-    'Clive Davis Institute', 'Collaborative Arts', 'Dance', 'Experimental Theatre Wing',
-    'Film and TV', 'Game Design', 'Graduate Acting', 'Interactive Media Arts', 'Meisner',
-    'Music', 'New Studio on Broadway', 'NYU Tandon IDM', 'Photography', 'Playwrights Horizons',
-    'Production and Design', 'Stella Adler', 'Stonestreet Studios', 'Strasberg', 'The Innovation Studio',
-  ],
-  'Pratt Institute': [
-    'Film and Video', 'Digital Arts: 2D Animation', 'Digital Arts: 3D Animation & Motion Arts',
-    'Digital Arts: Interactive Arts', 'Communications Design: Graphic Design',
-    'Communications Design: Illustration', 'Industrial Design', 'Interior Design', 'Photography',
-    'Fine Arts: Painting and Drawing', 'Fine Arts: Printmaking',
-    'Fine Arts: Sculpture and Integrated Practices', 'Fashion Design', 'Creative Writing',
-    'History of Art and Design',
-  ],
-  'The New School': [
-    'College of Performing Arts (CoPA): School of Drama (BFA Dramatic Arts & MFA Acting / Directing / Playwriting)',
-    'Mannes School of Music (Classical & Contemporary Composition / Performance)',
-    'School of Jazz and Contemporary Music',
-    'Parsons: School of Art, Media, and Technology (AMT) - Design and Technology (BFA / MFA)',
-    'Parsons: AMT - Communication Design (BFA)', 'Parsons: AMT - Photography (BFA / MFA)',
-    'Parsons: AMT - Fine Arts (BFA / MFA)', 'Parsons: AMT - Illustration (BFA)',
-    'Parsons: School of Design Strategies (SDS) - Strategic Design and Management',
-    'Parsons: School of Constructed Environments (SCE) - Interior Design & Lighting Design',
-    'Parsons: School of Fashion - Fashion Design', 'Eugene Lang: Department of Theater',
-    'Eugene Lang: Department of Culture and Media (Screenwriting, Film & Media Studies)',
-    'Eugene Lang: Department of Contemporary Dance', 'Eugene Lang: Department of Contemporary Music',
-    'Eugene Lang: Department of The Arts (Visual Arts)',
-    'School of Media Studies (Bachelors, MA Media Studies & MS Media Management)',
-    'Creative Writing Program (MFA & Riggio Honors Program)',
-  ],
-};
-
 const DEPARTMENT_ICONS: Record<string, string> = {
   'Atlantic Theater Company': '🌊',
   'Cinema Studies': '🎬',
@@ -145,17 +109,10 @@ const GroupsSection: React.FC<{
   onDepartmentClick,
 }) => {
   const [directoryTab, setDirectoryTab] = useState('departments');
-  const [selectedSchool, setSelectedSchool] = useState<string | null>(null);
+  const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null);
   const catalog = useDepartmentCatalog();
-  const selectedSchoolId = catalog.data?.schools.find((school) => school.name === selectedSchool)?.id;
-  const selectedDepartments = selectedSchool && selectedSchoolId
-    ? SCHOOL_DEPARTMENTS[selectedSchool].map((name) => ({
-        name,
-        matches: catalog.data?.departments.filter((department) => department.schoolId === selectedSchoolId && department.name === name) ?? [],
-      }))
-    : [];
-  const missingDepartments = !!selectedSchool && !!catalog.data &&
-    (!selectedSchoolId || selectedDepartments.some((department) => department.matches.length !== 1));
+  const selectedSchool = catalog.data?.schools.find((school) => school.id === selectedSchoolId);
+  const selectedDepartments = catalog.data?.departments.filter((department) => department.schoolId === selectedSchoolId) ?? [];
 
   return (
     <section className="mb-8">
@@ -204,21 +161,23 @@ const GroupsSection: React.FC<{
             </TabsContent>
 
             <TabsContent value="affiliations" className="mt-0 space-y-4">
-              {selectedSchool ? (
+              {catalog.isLoading ? (
+                <p className="text-sm text-muted-foreground">Loading departments…</p>
+              ) : catalog.isError || (selectedSchoolId && !selectedSchool) ? (
+                <div role="alert" className="space-y-2">
+                  <p className="text-sm text-muted-foreground">Departments could not be loaded.</p>
+                  <Button type="button" variant="outline" size="sm" onClick={() => void catalog.refetch()}>Retry</Button>
+                </div>
+              ) : selectedSchool ? (
                 <div className="space-y-3">
-                  <Button variant="ghost" size="sm" onClick={() => setSelectedSchool(null)}>
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedSchoolId(null)}>
                     Back to affiliations
                   </Button>
-                  <h3 className="font-semibold">{selectedSchool}</h3>
-                  {catalog.isLoading ? <p className="text-sm text-muted-foreground">Loading departments…</p> : catalog.isError || missingDepartments ? (
-                    <div role="alert" className="space-y-2">
-                      <p className="text-sm text-muted-foreground">Departments could not be loaded.</p>
-                      <Button type="button" variant="outline" size="sm" onClick={() => void catalog.refetch()}>Retry</Button>
-                    </div>
-                  ) : <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-                    {selectedDepartments.map(({ name: department, matches }) => (
-                      <li key={department}>
-                        <Link to={`/group?badge=${encodeURIComponent(matches[0].tag)}`} state={{ returnTo: '/people?section=groups' }} className="block h-full">
+                  <h3 className="font-semibold">{selectedSchool.name}</h3>
+                  {selectedDepartments.length === 0 ? <p className="text-sm text-muted-foreground">No departments available for this school yet.</p> : <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+                    {selectedDepartments.map((department) => (
+                      <li key={department.id}>
+                        <Link to={`/group?badge=${encodeURIComponent(department.tag)}`} state={{ returnTo: '/people?section=groups' }} className="block h-full">
                         <Card
                           className="h-full lg:aspect-square lg:h-auto"
                           onPointerEnter={(event) => {
@@ -232,11 +191,11 @@ const GroupsSection: React.FC<{
                           onPointerCancel={(event) => stopDepartmentNameScroll(event.currentTarget)}
                         >
                           <CardContent className="flex h-full flex-col items-center justify-center p-4 text-center">
-                            {DEPARTMENT_ICONS[department] && (
-                              <span className="mb-2 block shrink-0 text-3xl" aria-hidden="true">{DEPARTMENT_ICONS[department]}</span>
+                            {(DEPARTMENT_ICONS[department.name] || (!['ccm', 'music', 'nyutandonidm'].includes(department.tag.toLowerCase()) && (department.icon || '🎓'))) && (
+                              <span className="mb-2 block shrink-0 text-3xl" aria-hidden="true">{DEPARTMENT_ICONS[department.name] || department.icon || '🎓'}</span>
                             )}
                             <h3 className="w-full overflow-hidden text-ellipsis whitespace-nowrap text-xs font-semibold">
-                              <span className="inline-block" data-department-name>{department}</span>
+                              <span className="inline-block" data-department-name>{department.name}</span>
                             </h3>
                           </CardContent>
                         </Card>
@@ -248,18 +207,19 @@ const GroupsSection: React.FC<{
               ) : (
                 <>
                   <p className="text-sm font-medium">Affiliations</p>
+                  {catalog.data?.schools.length === 0 && <p className="text-sm text-muted-foreground">No schools available yet.</p>}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {SCHOOLS.map((school) => (
+                    {(catalog.data?.schools ?? []).map((school) => (
                       <Card
-                        key={school}
+                        key={school.id}
                         className="cursor-pointer transition-colors hover:bg-accent/50"
                         role="button"
                         tabIndex={0}
-                        onClick={() => setSelectedSchool(school)}
+                        onClick={() => setSelectedSchoolId(school.id)}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter' || event.key === ' ') {
                             event.preventDefault();
-                            setSelectedSchool(school);
+                            setSelectedSchoolId(school.id);
                           }
                         }}
                       >
@@ -267,7 +227,7 @@ const GroupsSection: React.FC<{
                           <div className="flex items-start gap-3">
                             <GraduationCap className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
                             <div className="min-w-0">
-                              <h3 className="font-semibold">{school}</h3>
+                              <h3 className="font-semibold">{school.name}</h3>
                             </div>
                           </div>
                         </CardContent>
