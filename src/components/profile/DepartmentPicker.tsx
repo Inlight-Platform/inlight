@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 
-export type DepartmentOption = { id: string; name: string; tag: string; schoolId: string };
+export type DepartmentOption = { id: string; name: string; tag: string; schoolId: string; icon?: string | null };
 type School = { id: string; name: string; school_key: string };
 
 export const badgeMatchesDepartment = (badge: string, department: DepartmentOption) => {
@@ -20,7 +20,7 @@ export const useDepartmentCatalog = () => useQuery({
   queryFn: async () => {
     const [schoolsResult, departmentsResult] = await Promise.all([
       supabase.from('schools').select('id, name, school_key'),
-      supabase.from('studios_browse').select('id, name, badge_tag, school_id'),
+      supabase.from('studios_browse').select('id, name, badge_tag, school_id, icon'),
     ]);
     if (schoolsResult.error) throw schoolsResult.error;
     if (departmentsResult.error) throw departmentsResult.error;
@@ -30,7 +30,7 @@ export const useDepartmentCatalog = () => useQuery({
       throw new Error('The department catalog is incomplete.');
     }
     const departments: DepartmentOption[] = rows.map((row) => ({
-      id: row.id!, name: row.name!, tag: row.badge_tag!, schoolId: row.school_id!,
+      id: row.id!, name: row.name!, tag: row.badge_tag!, schoolId: row.school_id!, icon: row.icon,
     }));
     const order = ['nyu', 'pratt', 'new-school'];
     schools.sort((a, b) => {
