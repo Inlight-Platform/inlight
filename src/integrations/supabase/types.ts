@@ -1745,6 +1745,12 @@ export type Database = {
         }
         Relationships: []
       }
+      community_introductions: {
+        Row: { user_id: string; favorite_movie: string | null; favorite_artist: string | null; dream_project: string | null; proud_of: string | null; created_at: string; updated_at: string }
+        Insert: { user_id: string; favorite_movie?: string | null; favorite_artist?: string | null; dream_project?: string | null; proud_of?: string | null; created_at?: string; updated_at?: string }
+        Update: { user_id?: string; favorite_movie?: string | null; favorite_artist?: string | null; dream_project?: string | null; proud_of?: string | null; created_at?: string; updated_at?: string }
+        Relationships: []
+      }
       profiles: {
         Row: {
           activity_score: number
@@ -1754,6 +1760,9 @@ export type Database = {
           cover_url: string | null
           created_at: string
           display_name: string | null
+          hidden_from_public: boolean
+          dream_project: string | null
+          proud_of: string | null
           email: string
           anonymous_event_rsvps: boolean
           email_notifications: boolean | null
@@ -1804,6 +1813,8 @@ export type Database = {
           cover_url?: string | null
           created_at?: string
           display_name?: string | null
+          dream_project?: string | null
+          proud_of?: string | null
           email: string
           anonymous_event_rsvps?: boolean
           email_notifications?: boolean | null
@@ -1854,6 +1865,8 @@ export type Database = {
           cover_url?: string | null
           created_at?: string
           display_name?: string | null
+          dream_project?: string | null
+          proud_of?: string | null
           email?: string
           anonymous_event_rsvps?: boolean
           email_notifications?: boolean | null
@@ -3359,6 +3372,8 @@ export type Database = {
           cover_url: string | null
           created_at: string | null
           display_name: string | null
+          dream_project: string | null
+          proud_of: string | null
           favorite_artist: string | null
           favorite_movie: string | null
           favorite_song: string | null

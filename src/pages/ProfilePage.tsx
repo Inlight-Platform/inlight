@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { DepartmentPicker } from "@/components/profile/DepartmentPicker";
+import { AffiliationTag, VouchCountBadge } from "@/components/profile/ProfileBadges";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import {
@@ -545,7 +546,7 @@ const ProfilePage: React.FC = () => {
         })(),
         supabase
           .from("profiles_public")
-          .select("favorite_movie, favorite_artist, favorite_song, why_artist")
+          .select("favorite_movie, favorite_artist, favorite_song, why_artist, dream_project, proud_of")
           .eq("user_id", resolvedUserId)
           .maybeSingle(),
         supabase.from("credits").select("id").eq("user_id", resolvedUserId).limit(1),
@@ -1376,10 +1377,7 @@ const ProfilePage: React.FC = () => {
                         )}
                         {/* Vouch count badge */}
                         {vouchCount > 0 && displayStageName && (
-                          <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                            <Award className="w-4 h-4" />
-                            <span className="text-sm font-medium">{vouchCount}</span>
-                          </div>
+                          <VouchCountBadge count={vouchCount} />
                         )}
                       </div>
                       {/* Real name - shown below stage name or as main name */}
@@ -1399,10 +1397,7 @@ const ProfilePage: React.FC = () => {
                           )}
                         </span>
                         {!displayStageName && vouchCount > 0 && (
-                          <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                            <Award className="w-4 h-4" />
-                            <span className="text-sm font-medium">{vouchCount}</span>
-                          </div>
+                          <VouchCountBadge count={vouchCount} />
                         )}
                       </div>
                       {/* Website + Instagram links displayed below name */}
@@ -1581,9 +1576,7 @@ const ProfilePage: React.FC = () => {
                   {/* Affiliation badges */}
                   {displayBadges.map((badge) => (
                     <div key={badge} className="relative group">
-                      <button onClick={() => handleBadgeClick(badge)} className="badge-pill">
-                        {badge}
-                      </button>
+                      <AffiliationTag badge={badge} onClick={() => handleBadgeClick(badge)} />
                       {isOwnProfile && (
                         <button
                           onClick={() => handleRemoveBadge(badge)}

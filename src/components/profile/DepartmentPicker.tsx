@@ -53,9 +53,10 @@ type DepartmentPickerProps = {
   onChange: (badges: string[]) => void;
   disabled?: boolean;
   onRequest?: () => void;
+  portalContainer?: HTMLElement | null;
 };
 
-export const DepartmentPicker: React.FC<DepartmentPickerProps> = ({ badges, onChange, disabled, onRequest }) => {
+export const DepartmentPicker: React.FC<DepartmentPickerProps> = ({ badges, onChange, disabled, onRequest, portalContainer }) => {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const catalog = useDepartmentCatalog();
@@ -74,7 +75,7 @@ export const DepartmentPicker: React.FC<DepartmentPickerProps> = ({ badges, onCh
           <Plus className="mr-1 h-3 w-3" /> Affiliation
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0 bg-popover border border-border z-50">
+      <PopoverContent portalContainer={portalContainer} align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0 bg-popover border border-border z-50">
         {catalog.isLoading ? (
           <p className="p-4 text-sm text-muted-foreground" role="status">Loading departments…</p>
         ) : catalog.isError ? (

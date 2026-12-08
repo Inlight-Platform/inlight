@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   eventRows: [] as Array<{ id: string }>,
   failing: '',
   localUser: false,
+  badges: [] as string[],
+  vouchCount: 0,
 }));
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }));
@@ -26,7 +28,7 @@ vi.mock('@/hooks/useMediaUpload', () => ({
   useUserMedia: () => ({ fetchMedia: async () => [] }),
 }));
 vi.mock('@/hooks/useVouch', () => ({
-  useVouch: () => ({ hasVouched: false, vouchCount: 0, vouch: vi.fn(), unvouch: vi.fn(), isPending: false }),
+  useVouch: () => ({ hasVouched: false, vouchCount: state.vouchCount, vouch: vi.fn(), unvouch: vi.fn(), isPending: false }),
 }));
 vi.mock('@/hooks/useNetworkConnections', () => ({
   useNetworkConnections: () => ({ isFollowing: () => false, isMutual: () => false, follow: vi.fn(), unfollow: vi.fn() }),
@@ -66,7 +68,7 @@ vi.mock('@/integrations/supabase/client', () => ({
     rpc: state.rpc,
     from: (table: string) => {
       let selection = '';
-      const profile = { user_id: 'profile', display_name: 'Watchlist Person', skills: [], badges: [], watchlist_public: state.flag };
+      const profile = { user_id: 'profile', display_name: 'Watchlist Person', skills: [], badges: state.badges, watchlist_public: state.flag };
       const result = () => ({ data: [], error: null });
       const chain = {
         select: (columns: string) => { selection = columns; return chain; },
@@ -103,6 +105,8 @@ const renderPage = () => {
 beforeEach(() => {
   state.flag = false;
   state.localUser = false;
+  state.badges = [];
+  state.vouchCount = 0;
   state.postRows = [];
   state.eventRows = [];
   state.failing = '';
@@ -118,6 +122,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('ProfilePage public activity', () => {
+  it('retains the profile vouch pill and clickable affiliation styling', async () => {
+    state.badges = ['idm'];
+    state.vouchCount = 4;
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'idm' })).toHaveClass('badge-pill');
+    expect(screen.getByText('4').parentElement).toHaveClass('bg-amber-500/10');
+  });
   it.each([
     ['get_public_profile_posts', 'postRows'],
     ['get_public_profile_events', 'eventRows'],
