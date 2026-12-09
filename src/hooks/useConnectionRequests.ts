@@ -11,6 +11,32 @@ interface ConnectionRequest {
   updated_at: string;
 }
 
+// The tour only sends new requests. Other Connect buttons can first handle
+// an incoming request, a pending send, or a resend.
+export function useSendConnectionRequest(
+  senderId: string | undefined,
+  handleExisting?: (receiverId: string) => Promise<boolean>,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (receiverId: string) => {
+      if (!senderId) throw new Error('Must be logged in');
+      if (handleExisting && await handleExisting(receiverId)) return;
+
+      const { error } = await supabase
+        .from('connection_requests')
+        .insert({ sender_id: senderId, receiver_id: receiverId });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['connection-requests'] });
+      queryClient.invalidateQueries({ queryKey: ['connections'] });
+      queryClient.invalidateQueries({ queryKey: ['following'] });
+      queryClient.invalidateQueries({ queryKey: ['followers'] });
+    },
+  });
+}
+
 export function useConnectionRequests() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -71,47 +97,32 @@ export function useConnectionRequests() {
   });
 
   // Send a connection request
-  const sendRequest = useMutation({
-    mutationFn: async (receiverId: string) => {
-      if (!user?.id) throw new Error('Must be logged in');
-
-      const incomingRequest = pendingRequests.find((request) => request.sender_id === receiverId);
-      if (incomingRequest) {
-        const { error } = await supabase
-          .from('connection_requests')
-          .update({ status: 'accepted' })
-          .eq('id', incomingRequest.id)
-          .eq('receiver_id', user.id)
-          .eq('status', 'pending');
-        if (error) throw error;
-        return;
-      }
-
-      const previousSentRequest = sentRequests.find((request) => request.receiver_id === receiverId);
-      if (previousSentRequest?.status === 'pending') {
-        return;
-      }
-
-      if (previousSentRequest) {
-        const { error: deleteError } = await supabase
-          .from('connection_requests')
-          .delete()
-          .eq('id', previousSentRequest.id)
-          .eq('sender_id', user.id);
-        if (deleteError) throw deleteError;
-      }
-
+  const sendRequest = useSendConnectionRequest(user?.id, async (receiverId) => {
+    const incomingRequest = pendingRequests.find((request) => request.sender_id === receiverId);
+    if (incomingRequest) {
       const { error } = await supabase
         .from('connection_requests')
-        .insert({ sender_id: user.id, receiver_id: receiverId });
+        .update({ status: 'accepted' })
+        .eq('id', incomingRequest.id)
+        .eq('receiver_id', user.id)
+        .eq('status', 'pending');
       if (error) throw error;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['connection-requests'] });
-      queryClient.invalidateQueries({ queryKey: ['connections'] });
-      queryClient.invalidateQueries({ queryKey: ['following'] });
-      queryClient.invalidateQueries({ queryKey: ['followers'] });
-    },
+      return true;
+    }
+
+    const previousSentRequest = sentRequests.find((request) => request.receiver_id === receiverId);
+    if (previousSentRequest?.status === 'pending') return true;
+
+    if (previousSentRequest) {
+      const { error: deleteError } = await supabase
+        .from('connection_requests')
+        .delete()
+        .eq('id', previousSentRequest.id)
+        .eq('sender_id', user.id);
+      if (deleteError) throw deleteError;
+    }
+
+    return false;
   });
 
   // Accept a connection request

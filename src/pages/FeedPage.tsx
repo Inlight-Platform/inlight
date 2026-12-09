@@ -14,6 +14,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { WelcomeMessage } from '@/components/feed/WelcomeMessage';
 import { YouTab } from '@/components/feed/YouTab';
 import { ServicesTab } from '@/components/feed/ServicesTab';
+import { CommunityTab } from '@/components/feed/CommunityTab';
 import { useMyGroups } from '@/hooks/useGroups';
 import { FeedSurvey, FeedSurveyAnswers } from '@/components/feed/FeedSurvey';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -32,7 +33,7 @@ import type { Database } from '@/integrations/supabase/types';
 import type { OpportunityBrowseDatabase } from '@/integrations/supabase/opportunityBrowseTypes';
 
 type NetworkFilter = 'all' | '1st';
-type BaseContentFilter = 'all' | 'you' | 'events' | 'projects' | 'updates';
+type BaseContentFilter = 'all' | 'you' | 'events' | 'projects' | 'updates' | 'community';
 type ContentFilter = BaseContentFilter;
 type ProjectSubTab = 'feed' | 'my-network' | 'saved' | 'archive';
 type SortOption = 'newest' | 'oldest' | 'a-z' | 'z-a';
@@ -48,7 +49,7 @@ const PROJECT_CATEGORIES = [
 ] as const;
 
 type ProjectCategory = typeof PROJECT_CATEGORIES[number]['value'];
-const BASE_CONTENT_FILTERS: BaseContentFilter[] = ['all', 'you', 'events', 'projects', 'updates'];
+const BASE_CONTENT_FILTERS: BaseContentFilter[] = ['all', 'you', 'events', 'projects', 'updates', 'community'];
 type EventRow = Database['public']['Tables']['events']['Row'];
 type BrowseEventRow = Omit<EventRow, 'user_id'> & { user_id?: string | null };
 type PublicPostSource =
@@ -995,6 +996,7 @@ const FeedPage: React.FC = () => {
   const contentFilters: { value: ContentFilter; label: string; icon: React.ReactNode }[] = [
     { value: 'you', label: 'You', icon: <Sparkles className="h-4 w-4" /> },
     { value: 'all', label: 'All', icon: <Filter className="h-4 w-4" /> },
+    { value: 'community', label: 'Community', icon: <Users className="h-4 w-4" /> },
     { value: 'events', label: 'Events', icon: <Calendar className="h-4 w-4" /> },
     { value: 'projects', label: 'Projects', icon: <FolderKanban className="h-4 w-4" /> },
     { value: 'updates', label: 'Services', icon: <User className="h-4 w-4" /> },
@@ -1297,9 +1299,9 @@ const FeedPage: React.FC = () => {
                   </Button>
                 ))}
                 </div>
-                <div className="mt-2 flex justify-end sm:absolute sm:right-0 sm:top-1/2 sm:-translate-y-1/2 sm:mt-0">
+                {contentFilter !== 'community' && <div className="mt-2 flex justify-end sm:absolute sm:right-0 sm:top-1/2 sm:-translate-y-1/2 sm:mt-0">
                   <Select value={viewMode} onValueChange={(v: ViewMode) => setViewMode(v)}>
-                    <SelectTrigger className="w-[120px] h-9">
+                    <SelectTrigger aria-label="Feed view" className="w-[120px] h-9">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -1311,12 +1313,12 @@ const FeedPage: React.FC = () => {
                       </SelectItem>
                     </SelectContent>
                   </Select>
-                </div>
+                </div>}
               </div>
             </div>
 
             {/* Search Bar (for non-project tabs) */}
-            {contentFilter !== 'projects' && contentFilter !== 'you' && (
+            {contentFilter !== 'projects' && contentFilter !== 'you' && contentFilter !== 'community' && (
               <div className="relative mb-4 max-w-xl mx-auto">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
@@ -1337,7 +1339,9 @@ const FeedPage: React.FC = () => {
             )}
 
             {/* Show project sub-content when on projects tab */}
-            {contentFilter === 'you' ? (
+            {contentFilter === 'community' ? (
+              <CommunityTab />
+            ) : contentFilter === 'you' ? (
               user ? (
                 <YouTab />
               ) : (

@@ -4,6 +4,7 @@ import MainNav from './MainNav';
 import { useSidebarState } from '@/hooks/useSidebarState';
 import { cn } from '@/lib/utils';
 import OnboardingTour from '@/components/tour/OnboardingTour';
+import { FirstLoginTour } from '@/components/tour/FirstLoginTour';
 import { currentRoute, recordRoute } from '@/lib/safeBack';
 import { useTheme } from '@/hooks/useTheme';
 
@@ -51,6 +52,7 @@ export const PageLayout: React.FC<PageLayoutProps> = ({ children }) => {
 
       {/* First-time user onboarding tour */}
       <OnboardingTour />
+      <FirstLoginTour />
     </div>
   );
 };

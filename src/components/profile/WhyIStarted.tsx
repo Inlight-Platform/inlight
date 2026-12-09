@@ -13,6 +13,8 @@ interface QuestionnaireAnswers {
   favorite_artist: string | null;
   favorite_song: string | null;
   why_artist: string | null;
+  dream_project: string | null;
+  proud_of: string | null;
 }
 
 interface WhyIStartedProps {
@@ -34,6 +36,22 @@ const QUESTIONS = [
     icon: Sparkles,
     placeholder: 'e.g., Phoebe Bridgers, Kendrick Lamar, Bon Iver...',
     maxLength: 200,
+  },
+  {
+    key: 'dream_project' as const,
+    label: 'If you could work on ANY project, what would it be and what would you do?',
+    icon: Sparkles,
+    placeholder: 'Share your dream project and role',
+    maxLength: 1000,
+    multiline: true,
+  },
+  {
+    key: 'proud_of' as const,
+    label: "Anything you're proud of?",
+    icon: Sparkles,
+    placeholder: 'Share something you are proud of',
+    maxLength: 1000,
+    multiline: true,
   },
   {
     key: 'favorite_song' as const,
@@ -63,6 +81,8 @@ export const WhyIStarted: React.FC<WhyIStartedProps> = ({
     favorite_artist: null,
     favorite_song: null,
     why_artist: null,
+    dream_project: null,
+    proud_of: null,
   });
 
   // Fetch answers from profile
@@ -71,7 +91,7 @@ export const WhyIStarted: React.FC<WhyIStartedProps> = ({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('profiles_public')
-        .select('favorite_movie, favorite_artist, favorite_song, why_artist')
+        .select('favorite_movie, favorite_artist, favorite_song, why_artist, dream_project, proud_of')
         .eq('user_id', userId)
         .maybeSingle();
       
@@ -89,6 +109,8 @@ export const WhyIStarted: React.FC<WhyIStartedProps> = ({
         favorite_artist: answers.favorite_artist || null,
         favorite_song: answers.favorite_song || null,
         why_artist: answers.why_artist || null,
+        dream_project: answers.dream_project || null,
+        proud_of: answers.proud_of || null,
       });
     }
   }, [answers]);
@@ -102,6 +124,8 @@ export const WhyIStarted: React.FC<WhyIStartedProps> = ({
           favorite_artist: newAnswers.favorite_artist?.trim() || null,
           favorite_song: newAnswers.favorite_song?.trim() || null,
           why_artist: newAnswers.why_artist?.trim() || null,
+          dream_project: newAnswers.dream_project?.trim() || null,
+          proud_of: newAnswers.proud_of?.trim() || null,
         })
         .eq('user_id', userId);
 
@@ -127,6 +151,8 @@ export const WhyIStarted: React.FC<WhyIStartedProps> = ({
       favorite_artist: answers?.favorite_artist || null,
       favorite_song: answers?.favorite_song || null,
       why_artist: answers?.why_artist || null,
+      dream_project: answers?.dream_project || null,
+      proud_of: answers?.proud_of || null,
     });
     setIsEditing(false);
   };

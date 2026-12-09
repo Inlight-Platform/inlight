@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Users, UserPlus, ChevronRight, ChevronLeft, Clock, Check } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { secondDegreeSuggestionProfiles, suggestionProfiles } from '@/lib/connectionSuggestions';
 import { useAuth } from '@/hooks/useAuth';
 import { useNetworkConnections } from '@/hooks/useNetworkConnections';
 import { useConnectionRequests } from '@/hooks/useConnectionRequests';
@@ -31,30 +31,13 @@ export const ConnectionSuggestions: React.FC = () => {
     queryFn: async () => {
       if (!user?.id) return [];
 
-      // First try to get 2nd degree connections
-      const { data: secondDegree } = await supabase
-        .rpc('get_2nd_degree_connections', { target_user_id: user.id });
-
-      const secondDegreeIds = (secondDegree || []).map((d: { user_id: string }) => d.user_id);
-
-      // Get profiles for 2nd degree, excluding already followed
-      if (secondDegreeIds.length > 0) {
-        const { data: profiles } = await supabase
-          .from('profiles_public')
-          .select('user_id, display_name, avatar_url, headline')
-          .in('user_id', secondDegreeIds.slice(0, 10));
-        
-        if (profiles && profiles.length > 0) {
-          return profiles.filter(p => !following.includes(p.user_id)).slice(0, 3) as SuggestedUser[];
-        }
+      const profiles = await secondDegreeSuggestionProfiles(user.id);
+      if (profiles.length > 0) {
+        return profiles.filter(p => !following.includes(p.user_id)).slice(0, 3) as SuggestedUser[];
       }
 
       // Fallback: get random users not followed
-      const { data: randomProfiles } = await supabase
-        .from('profiles_public')
-        .select('user_id, display_name, avatar_url, headline')
-        .neq('user_id', user.id)
-        .limit(20);
+      const { data: randomProfiles } = await suggestionProfiles(user.id).limit(20);
 
       if (!randomProfiles) return [];
 

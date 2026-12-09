@@ -21,12 +21,14 @@ interface SkillsComboboxProps {
   existingSkills: string[];
   onAddSkill: (skill: string) => void;
   disabled?: boolean;
+  portalContainer?: HTMLElement | null;
 }
 
 export const SkillsCombobox: React.FC<SkillsComboboxProps> = ({
   existingSkills,
   onAddSkill,
   disabled = false,
+  portalContainer,
 }) => {
   const [open, setOpen] = useState(false);
   const [searchValue, setSearchValue] = useState('');
@@ -72,7 +74,7 @@ export const SkillsCombobox: React.FC<SkillsComboboxProps> = ({
           Add Skill
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[280px] p-0 bg-popover border-border z-50" align="start">
+      <PopoverContent portalContainer={portalContainer} className="w-[280px] p-0 bg-popover border-border z-50" align="start">
         <Command shouldFilter={true}>
           <CommandInput 
             placeholder="Search or type skill..." 

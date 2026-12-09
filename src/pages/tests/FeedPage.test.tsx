@@ -1,6 +1,6 @@
 // NOTE: This is a focused, minimal test outline for FeedPage behavior. Adjust selects/rpc calls to match your implementation.
 import { beforeEach, describe, it, vi, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -70,6 +70,10 @@ vi.mock('@/components/feed/YouTab', () => ({
 
 vi.mock('@/components/feed/ServicesTab', () => ({
   ServicesTab: () => null,
+}));
+
+vi.mock('@/components/feed/CommunityTab', () => ({
+  CommunityTab: () => <div>Community introduction fixture</div>,
 }));
 
 vi.mock('@/components/feed/FeedSurvey', () => ({
@@ -228,6 +232,36 @@ describe('FeedPage (filtered posts)', () => {
     mockGroupAuthorLookupError.current = false;
     mockViewer.user = { id: 'viewer' };
     projectFilters.length = 0;
+  });
+
+  it('keeps Community introductions separate from All', async () => {
+    const FeedPage = (await import('@/pages/FeedPage')).default;
+    renderFeed(<FeedPage />);
+    expect(await screen.findByText('Visible Post')).toBeDefined();
+    expect(screen.queryByText('Community introduction fixture')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Community' }));
+    expect(await screen.findByText('Community introduction fixture')).toBeDefined();
+    expect(screen.queryByText('Visible Post')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.queryByText('Community introduction fixture')).toBeNull();
+  });
+
+  it('hides the view switch on Community and keeps it on other tabs', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: vi.fn(), configurable: true, writable: true });
+    const FeedPage = (await import('@/pages/FeedPage')).default;
+    renderFeed(<FeedPage />);
+    expect(await screen.findByRole('combobox', { name: 'Feed view' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Community' }));
+    expect(screen.queryByRole('combobox', { name: 'Feed view' })).toBeNull();
+    for (const tab of ['All', 'You', 'Events', 'Projects', 'Services']) {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${tab}(?:\\s|$)`) }));
+      expect(screen.getByRole('combobox', { name: 'Feed view' })).toBeDefined();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Feed view' }), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: 'List' }));
+    expect(screen.getByRole('combobox', { name: 'Feed view' })).toHaveTextContent('List');
+    expect((await screen.findAllByTestId('list-card')).length).toBeGreaterThan(0);
   });
 
   it('includes legacy null visibility while excluding group projects in the feed query', async () => {

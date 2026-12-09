@@ -42,6 +42,7 @@ import PlanSelectionPage from "./pages/PlanSelectionPage";
 import PreviewPage from "./pages/PreviewPage";
 import OnboardingSurveyPage from "./pages/OnboardingSurveyPage";
 import OnboardingGate from "@/components/layout/OnboardingGate";
+import { TourProvider } from "@/components/tour/TourProvider";
 import PublicCompanyPage from "./pages/PublicCompanyPage";
 import PublicCompanyProjectPage from "./pages/PublicCompanyProjectPage";
 import PublicCompanyStaffPage from "./pages/PublicCompanyStaffPage";
@@ -61,9 +62,11 @@ const RouteAnalytics = () => {
 
 const AppShell = () => (
   <OnboardingGate>
-    <PageLayout>
-      <Outlet />
-    </PageLayout>
+    <TourProvider>
+      <PageLayout>
+        <Outlet />
+      </PageLayout>
+    </TourProvider>
   </OnboardingGate>
 );
 
