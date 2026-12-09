@@ -151,3 +151,4 @@ describe('public feed posts', () => {
     const client = renderFeed(); await waitPosts(client, 'error');
   });
 });
+vi.mock('@/hooks/useTour', () => ({ useTour: () => ({ newTourStep: null }) }));

@@ -16,6 +16,8 @@ type TourState = {
   eligibleForWelcome: boolean;
   newTourStep: FirstLoginStep | null;
   isFinishingNewTour: boolean;
+  isStartingNewTour: boolean;
+  startNewTour: () => Promise<void>;
   advanceNewTour: () => void;
   previousNewTour: () => void;
   finishNewTour: () => Promise<void>;
@@ -36,19 +38,25 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const [eligibleForWelcome, setEligibleForWelcome] = useState(false);
   const [newTourStep, setNewTourStep] = useState<FirstLoginStep | null>(null);
   const [isFinishingNewTour, setIsFinishingNewTour] = useState(false);
+  const [isStartingNewTour, setIsStartingNewTour] = useState(false);
   const currentUserId = useRef(user?.id);
   currentUserId.current = user?.id;
   const finishing = useRef(false);
+  const starting = useRef(false);
+  const initialization = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
+    const run = ++initialization.current;
     setHasCompleted(null);
     setIsActive(false);
     setCurrentStep(0);
     setEligibleForWelcome(false);
     setNewTourStep(null);
     setIsFinishingNewTour(false);
+    setIsStartingNewTour(false);
     finishing.current = false;
+    starting.current = false;
     if (!user) return () => { cancelled = true; };
 
     const userId = user.id;
@@ -56,18 +64,20 @@ export function TourProvider({ children }: { children: ReactNode }) {
     const isNewUser = Date.parse(eligibilityDate) > Date.parse(FIRST_LOGIN_TOUR_ROLLOUT_CUTOFF);
     (async () => {
       const { data, error } = await supabase.from('profiles').select('has_completed_tour').eq('user_id', userId).maybeSingle();
-      if (cancelled) return;
+      if (cancelled || run !== initialization.current) return;
       if (error || !data) return;
       const completed = data.has_completed_tour;
       setHasCompleted(completed);
       localStorage.setItem(key(userId, 'completed'), completed ? '1' : '0');
 
-      const { data: facultyGroups, error: facultyError } = await supabase.rpc('get_my_faculty_group');
-      if (cancelled || facultyError) return;
-      if (Array.isArray(facultyGroups) && facultyGroups.length > 0) {
-        localStorage.setItem(key(userId, 'active'), '0');
+      const replaying = localStorage.getItem(key(userId, 'replay')) === '1';
+      if (replaying && !completed) {
+        setEligibleForWelcome(true);
+        const savedStep = localStorage.getItem(key(userId, 'new_step'));
+        setNewTourStep(isFirstLoginStep(savedStep) ? savedStep : FIRST_LOGIN_STEPS[0]);
         return;
       }
+      if (replaying && completed) localStorage.removeItem(key(userId, 'replay'));
 
       if (isNewUser) {
         setEligibleForWelcome(!completed);
@@ -80,6 +90,34 @@ export function TourProvider({ children }: { children: ReactNode }) {
     })();
     return () => { cancelled = true; };
   }, [user?.id, user?.email_confirmed_at, user?.created_at]);
+
+  const startNewTour = useCallback(async () => {
+    if (!user || starting.current) return;
+    const userId = user.id;
+    starting.current = true;
+    initialization.current++;
+    setIsStartingNewTour(true);
+    try {
+      const { data, error } = await supabase.from('profiles').update({ has_completed_tour: false }).eq('user_id', userId).select('user_id').maybeSingle();
+      if (error || !data) throw error || new Error('Profile not found');
+      localStorage.setItem(key(userId, 'completed'), '0');
+      localStorage.setItem(key(userId, 'replay'), '1');
+      localStorage.setItem(key(userId, 'new_step'), FIRST_LOGIN_STEPS[0]);
+      localStorage.removeItem(key(userId, 'connect_recipient'));
+      clearTourSuggestions(userId);
+      if (currentUserId.current !== userId) return;
+      setHasCompleted(false);
+      setEligibleForWelcome(true);
+      setNewTourStep(FIRST_LOGIN_STEPS[0]);
+    } catch {
+      if (currentUserId.current === userId) toast.error('Could not start the tour. Please try again.');
+    } finally {
+      if (currentUserId.current === userId) {
+        starting.current = false;
+        setIsStartingNewTour(false);
+      }
+    }
+  }, [user?.id]);
 
   const advanceNewTour = useCallback(() => {
     if (!user || !eligibleForWelcome || !newTourStep) return;
@@ -107,6 +145,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
       if (error || !data) throw error || new Error('Profile not found');
       localStorage.setItem(key(userId, 'completed'), '1');
       localStorage.removeItem(key(userId, 'new_step'));
+      localStorage.removeItem(key(userId, 'replay'));
       localStorage.removeItem(key(userId, 'connect_recipient'));
       clearTourSuggestions(userId);
       if (currentUserId.current !== userId) return;
@@ -158,5 +197,5 @@ export function TourProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(key(user.id, 'step'));
   }, [user?.id]);
 
-  return <TourContext.Provider value={{ userId: user?.id, hasCompleted, isActive, currentStep, eligibleForWelcome, newTourStep, isFinishingNewTour, advanceNewTour, previousNewTour, finishNewTour, startTour, setStep, endTour }}>{children}</TourContext.Provider>;
+  return <TourContext.Provider value={{ userId: user?.id, hasCompleted, isActive, currentStep, eligibleForWelcome, newTourStep, isFinishingNewTour, isStartingNewTour, startNewTour, advanceNewTour, previousNewTour, finishNewTour, startTour, setStep, endTour }}>{children}</TourContext.Provider>;
 }
