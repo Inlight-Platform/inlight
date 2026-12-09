@@ -3,13 +3,17 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TourProvider } from './TourProvider';
 import { useTour } from '@/hooks/useTour';
 
+const { facultyLookup } = vi.hoisted(() => ({
+  facultyLookup: vi.fn(),
+}));
+
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'tour-user', created_at: '2026-12-08T00:00:00Z', email_confirmed_at: null } }),
 }));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { has_completed_tour: false }, error: null }) }) }) }),
-    rpc: async () => ({ data: [], error: null }),
+    rpc: facultyLookup,
   },
 }));
 
@@ -18,8 +22,18 @@ function Step() {
   return <><p>Step: {newTourStep}</p><button onClick={advanceNewTour}>Advance</button><button onClick={previousNewTour}>Back</button></>;
 }
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  facultyLookup.mockReset();
+  facultyLookup.mockResolvedValue({ data: [{ group_id: 'faculty-group' }], error: null });
+});
 afterEach(cleanup);
+
+it('starts the welcome tour for a new faculty user', async () => {
+  render(<TourProvider><Step /></TourProvider>);
+  expect(await screen.findByText('Step: welcome')).toBeInTheDocument();
+  expect(facultyLookup).not.toHaveBeenCalled();
+});
 
 it('restores Profile on reload and Connect after advancing from Profile', async () => {
   localStorage.setItem('inlight_tour:tour-user:new_step', 'profile');

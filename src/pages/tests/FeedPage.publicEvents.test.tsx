@@ -171,3 +171,4 @@ describe('public feed events', () => {
     expect(client.getQueryData(['feed-route-event', 'synthetic-event', 'authenticated'])).toEqual(expect.objectContaining({ user_id: 'author-1', creator_profile: expect.objectContaining({ display_name: 'Synthetic Author' }) }));
   });
 });
+vi.mock('@/hooks/useTour', () => ({ useTour: () => ({ newTourStep: null }) }));

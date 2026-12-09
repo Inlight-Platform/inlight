@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { useTour } from '@/hooks/useTour';
 import { supabase } from '@/integrations/supabase/client';
 import { errorMessage } from '@/lib/errorMessage';
 import { DepartmentPicker, badgeMatchesDepartment, useDepartmentCatalog } from '@/components/profile/DepartmentPicker';
@@ -104,6 +105,23 @@ interface MediaItem {
 
 const ChangePasswordCard: React.FC = () => {
   return useChangePasswordCard();
+};
+
+const TourCard: React.FC = () => {
+  const { startNewTour, isStartingNewTour } = useTour();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-lg">Tour</CardTitle>
+        <CardDescription>Explore Inlight with the welcome tour.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Button disabled={isStartingNewTour} onClick={() => void startNewTour()}>
+          {isStartingNewTour ? 'Starting…' : 'Start tour'}
+        </Button>
+      </CardContent>
+    </Card>
+  );
 };
 
 const AppearanceCard: React.FC = () => {
@@ -957,6 +975,7 @@ const ProfileSettingsPage: React.FC = () => {
 
         {/* Appearance / Theme */}
         <AppearanceCard />
+        <TourCard />
 
         {/* Email Notification Settings */}
         <Card>

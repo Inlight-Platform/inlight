@@ -338,3 +338,4 @@ describe('FeedPage (filtered posts)', () => {
     expect(screen.queryByTestId('list-card')).toBeNull();
   });
 });
+vi.mock('@/hooks/useTour', () => ({ useTour: () => ({ newTourStep: null }) }));

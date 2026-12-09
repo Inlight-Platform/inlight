@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tansta
 import { Filter, Plus, Calendar, FolderKanban, User, Users, Search, X, ArrowUpDown, Archive, Bookmark, BookmarkCheck, LayoutGrid, Rows, Sparkles, GraduationCap } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useTour } from '@/hooks/useTour';
 import { useNetworkConnections } from '@/hooks/useNetworkConnections';
 import { Button } from '@/components/ui/button';
 import { PostCreator, PostType } from '@/components/feed/PostCreator';
@@ -268,6 +269,7 @@ const FeedPage: React.FC = () => {
     restore?: ReturnType<typeof readAuthRestore>;
   } | null;
   const { user } = useAuth();
+  const { newTourStep } = useTour();
   const queryClient = useQueryClient();
   const [networkFilter, setNetworkFilter] = useState<NetworkFilter>('all');
   const routeStateEvent = routeState?.event?.type === 'event' ? routeState.event : null;
@@ -1256,7 +1258,7 @@ const FeedPage: React.FC = () => {
               return count <= 2 ? <WelcomeMessage /> : null;
             })()}
 
-            {user && !userProfileLoading && !hasCompletedFeedSurvey && (
+            {user && !userProfileLoading && !hasCompletedFeedSurvey && !newTourStep && (
               <FeedSurvey
                 isSaving={saveFeedSurveyMutation.isPending}
                 onComplete={(answers) => saveFeedSurveyMutation.mutate(answers)}
