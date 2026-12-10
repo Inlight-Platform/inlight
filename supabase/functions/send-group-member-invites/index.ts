@@ -196,9 +196,7 @@ Deno.serve(async (req) => {
         continue;
       }
 
-      const returnTo = `/groups/${group.slug}`;
-      const inviteUrl =
-        `${siteUrl}/auth?mode=signup&invite=${encodeURIComponent(token)}&group_invite=${encodeURIComponent(token)}&returnTo=${encodeURIComponent(returnTo)}`;
+      const inviteUrl = `${siteUrl}/groups/${encodeURIComponent(group.slug)}?invite=${encodeURIComponent(token)}`;
       const noteHtml = personalNote
         ? `<p style="margin:16px 0;padding:12px 14px;background:#f6f1e8;border-radius:8px;color:#3d3327;">${escapeHtml(personalNote)}</p>`
         : "";

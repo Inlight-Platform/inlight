@@ -147,6 +147,18 @@ export type OpportunityBrowseDatabase = Omit<Database, 'public'> & {
       events_public_browse: { Row: PublicEventRow; Relationships: [] };
     };
     Functions: Database['public']['Functions'] & {
+      get_invited_group_preview: {
+        Args: { _slug: string; _token: string };
+        Returns: { id: string; slug: string; name: string; description: string | null }[];
+      };
+      get_department_disclaimer_acceptance: {
+        Args: never;
+        Returns: string | null;
+      };
+      accept_department_disclaimer: {
+        Args: never;
+        Returns: string;
+      };
       get_tour_same_domain_people: {
         Args: never;
         Returns: { user_id: string }[];
