@@ -32,6 +32,7 @@ import { getFeedItemDestination } from '@/lib/feedDestinations';
 import { fetchGroupProjects } from '@/lib/groupProjects';
 import { groupEventPath, groupPostPath, groupProjectPath, identifierFallbackShortId, identifierFallbackUuid } from '@/lib/publicPaths';
 import { toast } from 'sonner';
+import { FacilitiesDisclaimer } from '@/components/groups/FacilitiesDisclaimer';
 
 interface GroupAdmin {
   id: string;
@@ -204,6 +205,14 @@ type ResolvedGroup = NonNullable<ReturnType<typeof useGroupBySlug>['data']>;
 
 const GroupPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
+  const location = useLocation();
+  const inviteToken = new URLSearchParams(location.search).get('invite');
+  if (slug && inviteToken) return <InvitedGroupPage slug={slug} token={inviteToken} />;
+  return <OrdinaryGroupPage />;
+};
+
+const OrdinaryGroupPage: React.FC = () => {
+  const { slug } = useParams<{ slug: string }>();
   const { user, loading: authLoading } = useAuth();
   const { data: group, isLoading: groupLoading, isError: groupError } = useGroupBySlug(slug);
 
@@ -225,6 +234,68 @@ const GroupPage: React.FC = () => {
     </GroupPageAccess>
   );
 };
+
+function InvitedGroupPage({ slug, token }: { slug: string; token: string }) {
+  const { user, loading, signIn } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
+  const preview = useQuery({
+    queryKey: ['invited-group-preview', slug, token, user?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_invited_group_preview', { _slug: slug, _token: token });
+      if (error) throw error;
+      return data?.[0] ?? null;
+    },
+  });
+  const accept = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc('accept_department_disclaimer');
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['my-groups'] }),
+        queryClient.invalidateQueries({ queryKey: ['group-by-slug', slug] }),
+        queryClient.invalidateQueries({ queryKey: ['my-group-membership'] }),
+        queryClient.invalidateQueries({ queryKey: ['department-disclaimer-acceptance'] }),
+      ]);
+      navigate(`/groups/${encodeURIComponent(slug)}`, { replace: true });
+    },
+    onError: (error) => toast.error(getErrorMessage(error, 'Could not save your agreement')),
+  });
+
+  if (preview.isLoading || loading) return <div className="p-12 text-center">Loading group...</div>;
+  if (preview.isError) return unavailable;
+  // The auth flow may already have claimed an accepted user's invitation.
+  // Resolve the ordinary page through its normal visibility checks in that case.
+  if (!preview.data) return user ? <OrdinaryGroupPage /> : unavailable;
+
+  return <div className="mx-auto max-w-4xl p-6 space-y-6">
+    <header><h1 className="text-3xl font-display font-bold">{preview.data.name}</h1>{preview.data.description && <p className="text-muted-foreground">{preview.data.description}</p>}</header>
+    <Card><CardContent className="p-6 text-center space-y-4"><Lock className="mx-auto h-6 w-6 text-muted-foreground" /><h2 className="text-lg font-semibold">Private group</h2><p className="text-sm text-muted-foreground">Posts, projects, and member details are only available to active members.</p></CardContent></Card>
+    <Dialog open>
+      <DialogContent className="max-h-[90vh] overflow-y-auto [&>button.absolute]:hidden" onEscapeKeyDown={(event) => event.preventDefault()} onPointerDownOutside={(event) => event.preventDefault()} aria-describedby={undefined}>
+        <DialogHeader><DialogTitle>{user ? 'Department invitation' : 'Sign in to continue'}</DialogTitle></DialogHeader>
+        {!user ? <form className="space-y-4" onSubmit={async (event) => {
+          event.preventDefault();
+          setSigningIn(true);
+          try {
+            const { error } = await signIn(email, password);
+            if (error) toast.error(error.message);
+          } finally { setSigningIn(false); }
+        }}>
+          <label className="block text-sm">Email<Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+          <label className="block text-sm">Password<Input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+          <Button type="submit" disabled={signingIn}>{signingIn ? 'Signing in…' : 'Sign in'}</Button>
+          <p className="text-sm text-muted-foreground">Need an account? <a className="underline" href={`/auth?mode=signup&invite=${encodeURIComponent(token)}&returnTo=${encodeURIComponent(`/groups/${encodeURIComponent(slug)}?invite=${encodeURIComponent(token)}`)}`}>Sign up</a></p>
+        </form> : <><FacilitiesDisclaimer /><Button onClick={() => accept.mutate()} disabled={accept.isPending}>{accept.isPending ? 'Saving…' : 'I agree to the facilities and equipment disclaimer'}</Button></>}
+      </DialogContent>
+    </Dialog>
+  </div>;
+}
 
 const GroupPageContent: React.FC<{ group: ResolvedGroup; user: AuthUser | null }> = ({ group, user }) => {
   const { postIdentifier, eventIdentifier, projectIdentifier } = useParams<{
@@ -273,6 +344,29 @@ const GroupPageContent: React.FC<{ group: ResolvedGroup; user: AuthUser | null }
       if (error) throw error;
       return data ? ({ ...data, status: data.status as GroupMember['status'] }) : null;
     },
+  });
+
+  const disclaimerAcceptance = useQuery({
+    queryKey: ['department-disclaimer-acceptance', user?.id],
+    enabled: !!user && !canViewPrivateGroup,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_department_disclaimer_acceptance');
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const acceptDisclaimer = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await supabase.rpc('accept_department_disclaimer');
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (acceptedAt) => {
+      queryClient.setQueryData(['department-disclaimer-acceptance', user?.id], acceptedAt);
+      toast.success('Agreement saved');
+    },
+    onError: (error) => toast.error(getErrorMessage(error, 'Failed to save agreement')),
   });
 
   const requestJoin = useMutation({
@@ -904,10 +998,19 @@ const GroupPageContent: React.FC<{ group: ResolvedGroup; user: AuthUser | null }
                 Posts, projects, and member details are only available to active members.
               </p>
             </div>
+            <FacilitiesDisclaimer />
             {!user ? (
               <Button onClick={() => navigate('/auth')}>Log in to request access</Button>
             ) : myMembership?.status === 'pending' ? (
               <Badge variant="secondary">Request pending</Badge>
+            ) : disclaimerAcceptance.isLoading ? (
+              <p className="text-sm text-muted-foreground">Loading agreement…</p>
+            ) : disclaimerAcceptance.isError ? (
+              <Button variant="outline" onClick={() => disclaimerAcceptance.refetch()}>Retry loading agreement</Button>
+            ) : !disclaimerAcceptance.data ? (
+              <Button onClick={() => acceptDisclaimer.mutate()} disabled={acceptDisclaimer.isPending}>
+                {acceptDisclaimer.isPending ? 'Saving…' : 'I agree to the facilities and equipment disclaimer'}
+              </Button>
             ) : (
               <Button onClick={() => requestJoin.mutate()} disabled={requestJoin.isPending}>
                 {requestJoin.isPending ? 'Sending…' : 'Request to join'}

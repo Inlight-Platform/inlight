@@ -30,6 +30,7 @@ import GroupMembersPage from "./pages/GroupMembersPage";
 import GroupAdminDashboardPage from "./pages/GroupAdminDashboardPage";
 import DepartmentAdminPage from "./pages/DepartmentAdminPage";
 import GroupPage from "./pages/GroupPage";
+import DepartmentInvitationPage from "./pages/DepartmentInvitationPage";
 import AdminPage from "./pages/AdminPage";
 import CompanyProfilePage from "./pages/CompanyProfilePage";
 import MySavesPage from "./pages/MySavesPage";
@@ -84,6 +85,7 @@ const App = () => (
           <Route path="/auth/confirm" element={<AuthConfirmPage />} />
           <Route path="/auth/confirm/auth/confirm" element={<AuthConfirmPage />} />
           <Route path="/auth/reset/continue" element={<AuthResetContinuePage />} />
+          <Route path="/department-invitation" element={<DepartmentInvitationPage />} />
           <Route path="/preview" element={<PreviewPage />} />
           <Route path="/showcase/join/:programSlug" element={<ShowcaseJoinPage />} />
           <Route path="/showcase/:programId/:userId" element={<ShowcaseProfilePage />} />
